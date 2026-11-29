@@ -73,6 +73,7 @@
 | Micran X-band MW Bridge         | TCP/IP Socket   | 06/2021 |
 | Micran X-band MW Bridge v2      | TCP/IP Socket   | 12/2022 |
 | Micran Q-band MW Bridge         | TCP/IP Socket   | 12/2023 |
+| Tesart Q-band MW Bridge         | Ethernet (SCPI) | Not yet |
 
 ## [Moisture meters](functions/moisture_meter.md)
 

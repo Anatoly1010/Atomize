@@ -11,20 +11,20 @@ def config_path(config_dir, name, legacy = None):
 
     Device modules name their config after the module itself, so a module
     covering a whole instrument series is not tied to one model. ``legacy`` is
-    the historical, instrument-named file: installations made before the rename
-    still hold only that one, and copy_config never re-copies into a config
-    directory that already exists, so the old name has to keep working
-    indefinitely. The new name wins when both are present.
+    the historical, instrument-named file that installations made before the
+    rename still hold. It wins when both are present: copy_config adds the
+    new-name file with default settings next to it, while the old one holds
+    the settings in use.
     """
     path = os.path.join(config_dir, name)
     if legacy:
         old = os.path.join(config_dir, legacy)
         if os.path.exists(old):
-            if not os.path.exists(path):
-                return old
-            # message() is silent in test mode and message_test() outside it
-            general.message(f'Both {name} and {legacy} exist; using {name}.')
-            general.message_test(f'Both {name} and {legacy} exist; using {name}.')
+            if os.path.exists(path):
+                # message() is silent in test mode and message_test() outside it
+                general.message(f'Both {name} and {legacy} exist; using {legacy}. Delete it to use {name}.')
+                general.message_test(f'Both {name} and {legacy} exist; using {legacy}. Delete it to use {name}.')
+            return old
     return path
 
 # read config data

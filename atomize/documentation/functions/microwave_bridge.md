@@ -7,6 +7,7 @@
 | **Micran X-band MW Bridge**       | 06/2021 | TCP/IP Socket   |
 | **Micran X-band MW Bridge v2**    | 12/2022 | TCP/IP Socket   |
 | **Micran Q-band MW Bridge**       | 12/2023 | TCP/IP Socket   |
+| **Tesart Q-band MW Bridge**       | Not yet | Ethernet (SCPI) |
 
 ## Functions
 
@@ -16,7 +17,7 @@
 mw_bridge_name()    # -> str; device name
 ```
 
-This function returns device name.
+This function returns device name. For Tesart Q-band MW Bridge it is the answer to `*IDN?`: manufacturer, model, serial number and firmware version.
 
 ---
 
@@ -50,6 +51,11 @@ mw_bridge_synthesizer(9750)    # set synthesizer frequency to 9750 MHz
 This function queries or sets the frequency of the synthesizer in MHz. If an argument is specified, the function sets a new frequency value. If there is no argument, the function returns the current frequency in the form of `'Frequency: 9750 MHz'`. The range can be modified in the configuration file.
 
 **Range:** `9000 MHz` – `10000 MHz` (1 MHz step)
+{: .enum }
+
+For Tesart Q-band MW Bridge the function sets the local oscillator frequency. A value between the steps is rounded to the nearest available one.
+
+**Range (Tesart):** `13500 MHz` – `15500 MHz` (50 MHz step)
 {: .enum }
 
 ---
@@ -240,6 +246,8 @@ This function returns the telemetry. The format for Micran X-band MW Bridge and 
 
 The format for Micran Q-band MW Bridge is `DATE; ANSWER RECEIVED; PARAMS UPDATED; TI TOO SHORT; HPA TOO LONG; HPA ON INCORRECT; HPA OFF INCORRECT; EXT CLOCK CORRECT; SHAPER TOO LONG; DUTY CYCLE TOO LOW`. All parameters except DATE has 0 (Off) and 1 (On) format.
 
+The format for Tesart Q-band MW Bridge is `'Temperature: 30 C; Error: 0, No error'`: the device temperature in degrees Celsius and the current error. The error codes are `0` No error, `1` Wrong command, `2` Wrong parameter, `3` Not external reference signal, `4` Synth lock not detected, `5` High temperature.
+
 ---
 
 ### mw_bridge_initialize() { #mw_bridge_initialize data-toc-label="mw_bridge_initialize" }
@@ -264,4 +272,102 @@ For Micran Q-band MW Bridge a modified version is used that accepts a `state` ar
 mw_bridge_reset()    # reset error flags
 ```
 
-This function is only available for Micran Q-band MW Bridge. It resets all the errors occured during the device operation. The status of these error flags can be checked using the [`mw_bridge_telemetry()`](#mw_bridge_telemetry) function.
+This function is only available for Micran Q-band MW Bridge and Tesart Q-band MW Bridge. For Micran Q-band MW Bridge it resets all the errors occured during the device operation. The status of these error flags can be checked using the [`mw_bridge_telemetry()`](#mw_bridge_telemetry) function. For Tesart Q-band MW Bridge it returns the device to its default settings; the identification and network settings are kept.
+
+---
+
+### mw_bridge_att(*atten) { #mw_bridge_att data-toc-label="mw_bridge_att" }
+
+```python
+mw_bridge_att()       # -> 'Attenuator: {float} dB' (query)
+mw_bridge_att(15)     # set attenuation to 15 dB
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets the attenuation (in dB) of the bridge attenuator. If an argument is specified, the function sets a new attenuation value. If there is no argument, the function returns the current attenuation in the form of `'Attenuator: 15 dB'`. A value between the steps is rounded to the nearest available one.
+
+**Range:** `0 dB` – `31.5 dB` (0.5 dB step)
+{: .enum }
+
+---
+
+### mw_bridge_att_if(path, *atten) { #mw_bridge_att_if data-toc-label="mw_bridge_att_if" }
+
+```python
+mw_bridge_att_if(1)         # -> 'IF1 Attenuator: {float} dB' (query)
+mw_bridge_att_if(1, 7.5)    # set attenuation of IF path 1 to 7.5 dB
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets the attenuation (in dB) of one of the four intermediate frequency paths. The first argument is the path number. If a second argument is specified, the function sets a new attenuation value. If there is no second argument, the function returns the current attenuation in the form of `'IF1 Attenuator: 7.5 dB'`. A value between the steps is rounded to the nearest available one.
+
+**Path:** `1`, `2`, `3`, `4`; **Range:** `0 dB` – `31.5 dB` (0.5 dB step)
+{: .enum }
+
+---
+
+### mw_bridge_reference(*source) { #mw_bridge_reference data-toc-label="mw_bridge_reference" }
+
+```python
+mw_bridge_reference()              # -> 'Reference: {str}' (query)
+mw_bridge_reference('External')    # use the external reference signal
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets the source of the reference signal of the local oscillator. If an argument is specified, the function sets a new source. If there is no argument, the function returns the current source in the form of `'Reference: External'`. With `'Auto'` the bridge switches to the external reference when one is connected.
+
+**Allowed source:** `'Internal'`, `'External'`, `'Auto'`
+{: .enum }
+
+---
+
+### mw_bridge_switch(number, *channel) { #mw_bridge_switch data-toc-label="mw_bridge_switch" }
+
+```python
+mw_bridge_switch(1)       # -> 'Switch 1: {int}' (query)
+mw_bridge_switch(2, 3)    # set switch 2 to channel 3
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets the channel of one of the two switches. The first argument is the switch number. If a second argument is specified, the function sets a new channel. If there is no second argument, the function returns the current channel in the form of `'Switch 2: 3'`.
+
+**Channel:** `1`, `2` for switch 1; `1`, `2`, `3` for switch 2
+{: .enum }
+
+---
+
+### mw_bridge_ref_dac(*voltage) { #mw_bridge_ref_dac data-toc-label="mw_bridge_ref_dac" }
+
+```python
+mw_bridge_ref_dac()        # -> 'Reference DAC: {int} mV' (query)
+mw_bridge_ref_dac(1640)    # set the tuning voltage to 1640 mV
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets the voltage (in mV) that fine-tunes the internal reference oscillator. If an argument is specified, the function sets a new voltage. If there is no argument, the function returns the current voltage in the form of `'Reference DAC: 1640 mV'`. A value between the steps is rounded to the nearest available one.
+
+**Range:** `0 mV` – `3000 mV` (10 mV step)
+{: .enum }
+
+---
+
+### mw_bridge_network(setting, *value) { #mw_bridge_network data-toc-label="mw_bridge_network" }
+
+```python
+mw_bridge_network('IP')                     # -> 'IP: {str}' (query)
+mw_bridge_network('IP', '192.168.0.10')     # set the IP address
+mw_bridge_network('MAC', '02:11:22:AA:FF:11')
+```
+
+This function is only available for Tesart Q-band MW Bridge. It queries or sets a network setting of the bridge: the IP address, the subnet mask, the default gateway or the MAC address. If a second argument is specified, the function sets a new value. If there is no second argument, the function returns the current value in the form of `'IP: 192.168.0.10'`. The IP address, mask and gateway are written as `XXX.XXX.XXX.XXX`, the MAC address as `XX:XX:XX:XX:XX:XX`; the gateway `0.0.0.0` means no gateway. A new value is kept in the memory of the bridge and is used after the bridge is switched off and on or after [`mw_bridge_restart()`](#mw_bridge_restart).
+
+**Allowed setting:** `'IP'`, `'Mask'`, `'Gateway'`, `'MAC'`
+{: .enum }
+
+!!! warning
+    After a change of the IP address, update the `ETHERNET` address in the configuration file, otherwise Atomize cannot connect to the bridge.
+
+---
+
+### mw_bridge_restart() { #mw_bridge_restart data-toc-label="mw_bridge_restart" }
+
+```python
+mw_bridge_restart()    # restart the network server of the bridge
+```
+
+This function is only available for Tesart Q-band MW Bridge. It restarts the network server of the bridge, which closes the connection. New network settings set by [`mw_bridge_network()`](#mw_bridge_network) are used after the restart.

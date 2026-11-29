@@ -12,7 +12,7 @@ The SR560 interface keeps requested settings in attributes of each `SR_560` inst
 
 The serial connection uses 9600 baud, 8 data bits, no parity, two stop bits, and CRLF line endings. Set `SPECIFIC.address` in the active device configuration to `0`, `1`, `2`, or `3`, matching the SR560 DIP-switch address. Every command is preceded by `UNLS` and `LISN <address>`.
 
-The first application startup copies device configuration files only when the user configuration directory is missing or empty. If the active directory already exists and lacks `SR_560_config.ini`, copy only that file from `atomize/device_modules/config/` into the directory returned by `atomize.main.local_config.load_config_device()` and edit its serial port as needed; preserve the other active settings. The default port is `ASRL/dev/ttyUSB0::INSTR` for Linux; on Windows, use the appropriate VISA resource, such as `ASRL3::INSTR` for COM3.
+On startup a missing `SR_560_config.ini` is copied from `atomize/device_modules/config/` into the directory returned by `atomize.main.local_config.load_config_device()`; edit its serial port there as needed. The default port is `ASRL/dev/ttyUSB0::INSTR` for Linux; on Windows, use the appropriate VISA resource, such as `ASRL3::INSTR` for COM3.
 
 ```python
 import atomize.device_modules.SR_560 as sr560
