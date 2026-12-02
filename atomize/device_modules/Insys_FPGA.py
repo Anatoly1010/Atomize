@@ -248,6 +248,7 @@ class Insys_FPGA:
         self.max_freq_awg = int(float(self.specific_parameters_awg['max_freq'])) # in MHz
         self.min_freq_awg = int(float(self.specific_parameters_awg['min_freq'])) # in MHz
         self.phase_shift_ch1_seq_mode_awg = float(self.specific_parameters_awg['ch1_phase_shift']) # in radians
+        self.demod_offset_adc = float(self.specific_parameters_awg.get('demod_offset', '0')) # in MHz
         # per-IF transmit I/Q correction table (CH1 phase offset on top of ch1_phase_shift, CH1/CH0 ratio)
         iq_keys = ('iq_cal_freq_mhz', 'iq_cal_dphase_ch1_deg', 'iq_cal_ratio_ch1_ch0')
         if all(k in self.specific_parameters_awg for k in iq_keys):
@@ -7036,7 +7037,8 @@ class Insys_FPGA:
         
         fs = 2.5e9 / self.dec_coef
         t = np.arange(timeaxis) / fs
-        f_offset = freq * 1e6
+        # direct IF sampling: the ADC sees the AWG frequency -freq at demod_offset - freq
+        f_offset = (self.demod_offset_adc - freq if self.demod_offset_adc else freq) * 1e6
 
         if (ph1 != 0.0) or (ph2 != 0.0):
             correction = np.exp(-1j * (2 * np.pi * f_offset * t + ph + ph1 * t + ph2 * t**2) )
