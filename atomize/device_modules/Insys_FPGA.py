@@ -4222,13 +4222,13 @@ class Insys_FPGA:
             
             self.channel_1 , self.channel_2 = self.define_buffer_single_joined_awg()
             xs = ( round( 1000 / self.sample_rate_awg, 1 ) ) * np.arange(len(self.channel_1))
-            general.plot_1d('DAC buffer', xs, (self.channel_1, self.channel_2), label = 'ch')
+            general.plot_1d('DAC buffer', xs, (self.channel_1.real, self.channel_2.real), label = 'ch')
         
         elif self.test_flag == 'test':
             
             self.channel_1 , self.channel_2 = self.define_buffer_single_joined_awg()
             xs = ( round( 1000 / self.sample_rate_awg, 1 ) ) * np.arange(len(self.channel_1))
-            general.plot_1d('DAC buffer', xs, (self.channel_1, self.channel_2), label = 'ch')
+            general.plot_1d('DAC buffer', xs, (self.channel_1.real, self.channel_2.real), label = 'ch')
 
     def awg_correction(self, only_pi_half = 'True', coef_array = [1, 0, 0, 1, 0, 0, 1, 0, 0, 1], low_level = 16, limit = 23, \
                        model = 'measured', f0 = 9700, q_factor = 88, phase_correction = 'False', \
@@ -6261,7 +6261,7 @@ class Insys_FPGA:
                 buf1, buf2 = self.define_buffer_single_joined_awg()
                 #general.message( buf1 )
                 xs = 0.8 * np.arange(len(buf1))
-                general.plot_1d('Buffer_single', xs, (buf1, buf2), label = 'ch0 or ch1')
+                general.plot_1d('Buffer_single', xs, (buf1.real, buf2.real), label = 'ch0 or ch1')
                 
                 #self.reset_count_awg = 1
                 #self.shift_count_awg = 0
@@ -6637,8 +6637,10 @@ class Insys_FPGA:
             total_samples = int(sum(r[3] for r in trig_info))
         else:
             total_samples = np.sum(pulse_length_smp)
-        channel_1 = np.zeros(total_samples, dtype=np.int16)
-        channel_2 = np.zeros(total_samples, dtype=np.int16)
+        # samples are y + j*y_q: y_q is the same waveform with the carrier shifted by +90 deg
+        quad = lambda x: 1j * np.exp(-1j * x)
+        channel_1 = np.zeros(total_samples, dtype=np.complex64)
+        channel_2 = np.zeros(total_samples, dtype=np.complex64)
         current_pos = 0
 
         for index, element in enumerate(arguments_array[0]):
@@ -6678,9 +6680,9 @@ class Insys_FPGA:
                 dph, s0, s1 = self._iq_cal_awg(pulse_frequency[index])
 
                 y1 = (norm_c * self.amplitude_0_awg * s0 / pulse_amp[index] *
-                      np.sin(phase_arg + pulse_phase_np[index]))
+                      quad(phase_arg + pulse_phase_np[index]))
                 y2 = (norm_c * self.amplitude_1_awg * s1 / pulse_amp[index] *
-                      np.sin(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph))
+                      quad(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph))
 
             elif element == 1: # GAUSS
                 sigma = pulse_sigma_smp[index]
@@ -6692,9 +6694,9 @@ class Insys_FPGA:
                 dph, s0, s1 = self._iq_cal_awg(pulse_frequency[index])
 
                 y1 = (norm_c * self.amplitude_0_awg * s0 / pulse_amp[index] *
-                      np.sin(phase_arg + pulse_phase_np[index]) * envelope)
+                      quad(phase_arg + pulse_phase_np[index]) * envelope)
                 y2 = (norm_c * self.amplitude_1_awg * s1 / pulse_amp[index] *
-                      np.sin(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph) * envelope)
+                      quad(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph) * envelope)
 
             elif element == 2: # SINC
                 sigma = pulse_sigma_smp[index]
@@ -6709,8 +6711,8 @@ class Insys_FPGA:
                 amp_scale_0 = norm_c * self.amplitude_0_awg * s0 / pulse_amp[index]
                 amp_scale_1 = norm_c * self.amplitude_1_awg * s1 / pulse_amp[index]
 
-                y1 = amp_scale_0 * np.sin(phase_arg + pulse_phase_np[index]) * envelope
-                y2 = amp_scale_1 * np.sin(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph) * envelope
+                y1 = amp_scale_0 * quad(phase_arg + pulse_phase_np[index]) * envelope
+                y2 = amp_scale_1 * quad(phase_arg + pulse_phase_np[index] + self.phase_shift_ch1_seq_mode_awg + dph) * envelope
 
             elif element == 3: # BLANK
                 pass
@@ -6747,9 +6749,9 @@ class Insys_FPGA:
                 dph, s0, s1 = self._iq_cal_awg(f_start + (f_end - f_start) * n / length)
 
                 y1 = (norm_c * self.amplitude_0_awg * s0 / pulse_amp[index] *
-                      envelope * np.sin(common_phase))
+                      envelope * quad(common_phase))
                 y2 = (norm_c * self.amplitude_1_awg * s1 / pulse_amp[index] *
-                      envelope * np.sin(common_phase + self.phase_shift_ch1_seq_mode_awg + dph))
+                      envelope * quad(common_phase + self.phase_shift_ch1_seq_mode_awg + dph))
 
             elif element == 5: # 'SECH/TANH'
                 # mid_point for GAUSS and SINC and WURST and SECH/TANH
@@ -6785,14 +6787,14 @@ class Insys_FPGA:
 
                 # instantaneous frequency of the chirp (ph_cor not included)
                 dph, s0, s1 = self._iq_cal_awg(center_freq + (f_end - f_start) * np.tanh(b * dx) / norm_factor)
-                y1 = (norm_c * self.amplitude_0_awg * s0 / pulse_amp[index]) * envelope * np.sin(total_phase)
-                y2 = (norm_c * self.amplitude_1_awg * s1 / pulse_amp[index]) * envelope * np.sin(total_phase + self.phase_shift_ch1_seq_mode_awg + dph)
+                y1 = (norm_c * self.amplitude_0_awg * s0 / pulse_amp[index]) * envelope * quad(total_phase)
+                y2 = (norm_c * self.amplitude_1_awg * s1 / pulse_amp[index]) * envelope * quad(total_phase + self.phase_shift_ch1_seq_mode_awg + dph)
 
             # shaped pulses (SINE..SECH/TANH) write through the common tail;
             # BLANK leaves y1 as None (zeros are already in the buffer)
             if y1 is not None:
-                y1 = np.round(y1).astype(np.int16)
-                y2 = np.round(y2).astype(np.int16)
+                y1 = np.round(y1).astype(np.complex64)
+                y2 = np.round(y2).astype(np.complex64)
                 channel_1[current_pos + k_pad : current_pos + k_pad + length] = y1
                 channel_2[current_pos + k_pad : current_pos + k_pad + length] = y2
                 if key is not None:
@@ -6841,8 +6843,8 @@ class Insys_FPGA:
         merged_lengths = final_ends - final_starts
         total_samples = np.sum(merged_lengths)
 
-        master_1 = np.zeros(total_samples, dtype=np.float32)
-        master_2 = np.zeros(total_samples, dtype=np.float32)
+        master_1 = np.zeros(total_samples, dtype=np.complex64)
+        master_2 = np.zeros(total_samples, dtype=np.complex64)
 
         current_src_pos = 0
         for row in intervals:
@@ -6865,8 +6867,9 @@ class Insys_FPGA:
 
             current_src_pos += length
 
-        final_1 = np.clip(np.round(master_1), -32768, 32767).astype(np.int16)
-        final_2 = np.clip(np.round(master_2), -32768, 32767).astype(np.int16)
+        clip = lambda m: (np.clip(np.round(m.real), -32767, 32767) + 1j * np.clip(np.round(m.imag), -32767, 32767)).astype(np.complex64)
+        final_1 = clip(master_1)
+        final_2 = clip(master_2)
 
         return final_1, final_2
 
@@ -6939,7 +6942,7 @@ class Insys_FPGA:
         """
         if self.test_flag != 'test':
             len_1st_ch              = self.dac_window
-            fl1  = np.array([-self.channel_1, -self.channel_2, self.channel_2, self.channel_1], dtype = ctypes.c_int16).T.ravel()
+            fl1  = np.array([-self.channel_1.real, -self.channel_1.imag, self.channel_2.real, self.channel_2.imag], dtype = ctypes.c_int16).T.ravel()
             self.arr1 = ( ctypes.c_int16 * len(fl1) )(*fl1)
 
             #writing data to FPGA
