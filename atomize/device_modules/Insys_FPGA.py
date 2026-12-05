@@ -179,6 +179,8 @@ class Insys_FPGA:
         self.synt2_lead_pulser = int(round(float(self.specific_parameters_pulser.get('synt2_lead', 16)) / self.timebase_pulser))
         self.synt2_trail_pulser = int(round(float(self.specific_parameters_pulser.get('synt2_trail', 16)) / self.timebase_pulser))
         self.synt2_pulses_pulser = []
+        # False for bridges without a SYNT2 line
+        self.synt2_line_pulser = True
 
         # interval that shift the first pulse in the sequence
         # start times of other pulses can be calculated from this time.
@@ -1434,7 +1436,7 @@ class Insys_FPGA:
 
             to_spinapi = self.split_into_parts_pulser(self.pulse_array_pulser, rep_time)
             to_spinapi2 = np.array(to_spinapi, dtype=np.int64)
-            if self.awg_pulses_pulser == 1:
+            if self.awg_pulses_pulser == 1 and self.synt2_line_pulser:
                 # SYNT2 line on for the whole sequence (AWG path on SYNT1), off in the SYNT2 windows
                 to_spinapi2[:-1, 0] ^= 2**self.channel_dict_pulser['SYNT2']
             self.gen_GIM_words(to_spinapi2)  # Создает главный буфер
@@ -1494,7 +1496,7 @@ class Insys_FPGA:
             to_spinapi = self.split_into_parts_pulser(self.pulse_array_pulser, rep_time)
             to_spinapi2 = np.array(to_spinapi, dtype=np.int64)
 
-            if self.awg_pulses_pulser == 1:
+            if self.awg_pulses_pulser == 1 and self.synt2_line_pulser:
                 # SYNT2 line on for the whole sequence (AWG path on SYNT1), off in the SYNT2 windows
                 to_spinapi2[:-1, 0] ^= 2**self.channel_dict_pulser['SYNT2']
             self.gen_GIM_words(to_spinapi2)  # Создает главный буфер

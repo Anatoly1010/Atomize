@@ -12,6 +12,8 @@ The device is available via `ctypes`. [The original C library](http://www.spinco
 
 The Insys device is available via `ctypes`. The original library can be found [here](https://github.com/Anatoly1010/Atomize_ITC/tree/master/libs).
 
+For a microwave bridge with only the DAC (IF) path, such as the Q-band bridge, the module `Insys_FPGA_if` is used instead of `Insys_FPGA`; see [`pulser_pulse()`](#pulser_pulse).
+
 ## Functions
 
 ### pulser_name() { #pulser_name data-toc-label="pulser_name" }
@@ -66,6 +68,9 @@ This function sets a pulse with specified parameters. The default argument is `n
 In the case of Insys FM214x3GDA `start`, `length`, `delta_start`, and `length_increment` will be rounded to a multiple of 3.2 (`TRIGGER_AWG` timing, and the `DETECTION` `start`/`delta_start`, follow the grid set by [`awg_time_resolution()`](#awg_time_resolution): 3.2 ns by default, optionally 0.8 ns).
 
 In the case of Pulse Blaster ESR 500 Pro and Pulse Blaster Micran the `DETECTION` pulse may carry a `phase_list`. This list declares the acquisition phase cycle and is used by [`pulser_acquisition_cycle()`](#pulser_acquisition_cycle) whenever that function is called without an explicit `acq_cycle` argument; passing `acq_cycle` directly still overrides it. Alternatively, the acquisition phases can be indicated directly in [`pulser_acquisition_cycle()`](#pulser_acquisition_cycle) and the `DETECTION` pulse left without a `phase_list`. The plain `TRIGGER` channel must always have an empty `phase_list`. In the case of Insys FM214x3GDA a `phase_list` of `DETECTION` pulse is used to [phase cycle](digitizer.md#digitizer_get_curve-points) the data.
+
+!!! note
+    `Insys_FPGA_if` is the Insys FM214x3GDA module for a microwave bridge with only the DAC (IF) path. It accepts only the `DETECTION`, `LASER_1` and `LASER_2` channels. Exactly one `DETECTION` pulse is required, since it triggers the ADC and the card freezes without it. `TRIGGER_AWG`, `AMP_ON` and `LNA_PROTECT` are set automatically from the [`awg_pulse()`](awg.md#awg_pulse) pulses: each DAC pulse except `'BLANK'` gets a `TRIGGER_AWG` pulse with the same name; `AMP_ON` starts `amp_on_lead` before the DAC pulse and ends `amp_on_trail` after it, and overlapping `AMP_ON` pulses are joined; `LNA_PROTECT` has inverted logic (high means the protection is off) and follows the `DETECTION` pulse except where `AMP_ON` is on. The sequence is refused if an `AMP_ON` pulse is longer than `max_amp_on_length` or if the repetition period divided by the total length of the DAC pulses is less than `min_duty_ratio`. These settings are in `Insys_FPGA_if_config.ini`. The functions [`pulser_shift()`](#pulser_shift), [`pulser_increment()`](#pulser_increment), [`pulser_pulse_reset()`](#pulser_pulse_reset) and the `pulser_redefine_*()` functions act on `DETECTION` and `LASER` pulses only; DAC pulses are moved with [`awg_shift()`](awg.md#awg_shift), [`awg_increment()`](awg.md#awg_increment) and [`awg_pulse_reset()`](awg.md#awg_pulse_reset). [`pulser_default_synt()`](#pulser_default_synt) accepts only `1`, since there is no SYNT2 line.
 
 ---
 
