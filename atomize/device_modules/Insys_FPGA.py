@@ -7042,8 +7042,9 @@ class Insys_FPGA:
         
         fs = 2.5e9 / self.dec_coef
         t = np.arange(timeaxis) / fs
-        # direct IF sampling: the ADC sees the AWG frequency -freq at demod_offset - freq
-        f_offset = (self.demod_offset_adc - freq if self.demod_offset_adc else freq) * 1e6
+        # direct IF sampling: the AWG frequency -freq is demodulated at demod_offset - freq; a negative demod_offset turns the other way
+        d = self.demod_offset_adc
+        f_offset = (d - freq if d > 0 else d + freq if d < 0 else freq) * 1e6
 
         if (ph1 != 0.0) or (ph2 != 0.0):
             correction = np.exp(-1j * (2 * np.pi * f_offset * t + ph + ph1 * t + ph2 * t**2) )
