@@ -16,7 +16,7 @@ class Insys_FPGA_if(Insys_FPGA):
     DAC pulses with awg_pulse(). TRIGGER_AWG, AMP_ON and LNA_PROTECT follow the DAC pulses.
     A DETECTION pulse is required: it triggers the ADC, and the card freezes without it.
     LNA_PROTECT is inverted (high = protection off): it mirrors DETECTION outside AMP_ON.
-    DAC pulses are moved with awg_shift / awg_increment / awg_pulse_reset; pulser_* functions
+    DAC pulses are moved with awg_shift / awg_increment / awg_pulse_reset / awg_redefine_start; pulser_* functions
     act on DETECTION and LASER pulses only.
     """
     user_channels_pulser = ('DETECTION', 'LASER', 'LASER_1', 'LASER_2')
@@ -75,6 +75,22 @@ class Insys_FPGA_if(Insys_FPGA):
                 d_start = self.time_to_ns_pulser(pulse['delta_start'])
                 if d_start != 0:
                     pulse['start'] = f"{self.round_to_closest(self.time_to_ns_pulser(pulse['start']) + d_start, self.awg_grid_ns)} ns"
+        self._sync_triggers()
+
+    def awg_redefine_start(self, *, name, start):
+        """
+        Move DAC pulses to a new start; their TRIGGER_AWG and AMP_ON follow. name and start may be lists
+        """
+        names = [name] if isinstance(name, str) else list(name)
+        starts = [start] if isinstance(start, str) else list(start)
+        dac = {p['name']: p for p in self.pulse_array_awg}
+        for n, st in zip(names, starts):
+            if n not in dac:
+                raise ValueError(f'There is no DAC pulse {n}')
+            value = self.round_to_closest(self.time_to_ns_pulser(st), self.awg_grid_ns)
+            if value < 0:
+                raise ValueError(f'Start of the DAC pulse {n} is negative')
+            dac[n]['start'] = f'{value} ns'
         self._sync_triggers()
 
     def awg_increment(self, *pulses):

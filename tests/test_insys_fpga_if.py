@@ -94,6 +94,30 @@ def test_named_awg_shift_moves_only_that_pulse(pb):
     assert rows(pb, 'TRIGGER_AWG') == [(841.6, 873.6), (1840.0, 1872.0)]
 
 
+def test_awg_redefine_start(pb):
+    pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='800 ns')
+    pb.awg_pulse(name='P1', start='1001.6 ns', length='32 ns', frequency='50 MHz')
+    pb.awg_pulse(name='P2', start='2000 ns', length='32 ns', frequency='50 MHz')
+    pb.awg_redefine_start(name=['P1', 'P2'], start=['1203.2 ns', '3001.6 ns'])
+    assert rows(pb, 'TRIGGER_AWG') == [(1043.2, 1075.2), (2841.6, 2873.6)]
+    assert rows(pb, 'AMP_ON') == [(243.2, 1235.2), (2041.6, 3033.6)]
+    pb.awg_pulse_reset()
+    assert rows(pb, 'TRIGGER_AWG') == [(841.6, 873.6), (1840.0, 1872.0)]
+    with pytest.raises(ValueError, match='no DAC pulse'):
+        pb.awg_redefine_start(name='D', start='0 ns')
+
+
+def test_awg_redefine_delta_start_and_length_increment(pb):
+    pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='800 ns')
+    pb.awg_pulse(name='P1', start='1001.6 ns', length='32 ns', frequency='50 MHz')
+    pb.awg_redefine_delta_start(name='P1', delta_start='32 ns')
+    pb.awg_redefine_length_increment(name='P1', length_increment='6.4 ns')
+    pb.awg_shift()
+    pb.awg_increment()
+    assert rows(pb, 'TRIGGER_AWG') == [(873.6, 912.0)]
+    assert rows(pb, 'AMP_ON') == [(73.6, 1072.0)]
+
+
 @pytest.mark.parametrize("call, message", [
     (lambda d: d.pulser_pulse(name='D2', channel='DETECTION'), 'Only one DETECTION'),
     (lambda d: d.pulser_pulse(name='M', channel='MW'), 'not available'),

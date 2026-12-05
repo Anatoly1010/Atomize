@@ -295,10 +295,23 @@ This function should be called with two keyword arguments, namely `name` and `fr
 awg_redefine_delta_start(name='P0', delta_start='10 ns')
 ```
 
-This function should be called with two keyword arguments, namely `name` and `delta_start`. The first argument specifies the name of the pulse as a string. The second argument defines a new value of `delta_start` as a string. Arguments can be either single strings or lists, for example: `name = ['P0', 'P1']`, `delta_start = ['0 ns', '32 ns']`. The main purpose of the function is non-uniform sampling. Please note, that the function does not update the AWG card. The [`awg_update()`](#awg_update) function should be called to apply changes. The function has no meaning for the `'Single'`, `'Multi'`, and `'Sequence'` card mode, since in these modes the start of the pulse is determined by the trigger event.
+This function should be called with two keyword arguments, namely `name` and `delta_start`. The first argument specifies the name of the pulse as a string. The second argument defines a new value of `delta_start` as a string. Arguments can be either single strings or lists, for example: `name = ['P0', 'P1']`, `delta_start = ['0 ns', '32 ns']`. The main purpose of the function is non-uniform sampling. Please note, that the function does not update the AWG card. The [`awg_update()`](#awg_update) function should be called to apply changes. The function has no meaning for the `'Single'`, `'Multi'`, and `'Sequence'` card mode, since in these modes the start of the pulse is determined by the trigger event. With `Insys_FPGA_if` the new `delta_start` is the step by which [`awg_shift()`](#awg_shift) moves the pulse with its `TRIGGER_AWG` and `AMP_ON` pulses.
 
 **Output format:** `'number'` + `'ns'` | `'us'` | `'ms'`
 {: .enum }
+
+---
+
+### awg_redefine_start(*, name, start) { #awg_redefine_start data-toc-label="awg_redefine_start" }
+
+```python
+# move the DAC pulse 'P2' to 400 ns
+awg_redefine_start(name='P2', start='400 ns')
+```
+
+This function is only available for `Insys_FPGA_if`. It should be called with two keyword arguments, namely `name` and `start`. The first argument specifies the name of the pulse as a string. The second argument defines a new start of the pulse as a string, rounded to the active AWG time grid. Arguments can be either single strings or lists, for example: `name = ['P2', 'P3']`, `start = ['400 ns', '800 ns']`. The `TRIGGER_AWG` and `AMP_ON` pulses follow the new position. The main purpose of the function is 2D and non-uniform sampling. Unlike [`awg_pulse_reset()`](#awg_pulse_reset), the function does not touch other pulse settings.
+
+**Output format:** `'number'` + `'ns'` | `'us'` | `'ms'`
 
 ---
 
@@ -309,7 +322,7 @@ This function should be called with two keyword arguments, namely `name` and `de
 awg_redefine_length_increment(name='P2', length_increment='10 ns')
 ```
 
-This function should be called with two keyword arguments, namely `name` and `length_increment`. The first argument specifies the name of the pulse as a string. The second argument defines a new value of length increment as a string. Arguments can be either single strings or lists, for example: `name = ['P0', 'P1']`, `length_increment = ['0 ns', '32 ns']`. The main purpose of the function is non-uniform sampling. Please note, that the function does not update the AWG card. The [`awg_update()`](#awg_update) function should be called to apply changes. The function has no meaning for the `'Sequence'` card mode. One should redefine all the sequence instead.
+This function should be called with two keyword arguments, namely `name` and `length_increment`. The first argument specifies the name of the pulse as a string. The second argument defines a new value of length increment as a string. Arguments can be either single strings or lists, for example: `name = ['P0', 'P1']`, `length_increment = ['0 ns', '32 ns']`. The main purpose of the function is non-uniform sampling. Please note, that the function does not update the AWG card. The [`awg_update()`](#awg_update) function should be called to apply changes. The function has no meaning for the `'Sequence'` card mode. One should redefine all the sequence instead. With `Insys_FPGA_if` the `TRIGGER_AWG` and `AMP_ON` pulses follow the length set by [`awg_increment()`](#awg_increment).
 
 **Output format:** `'number'` + `'ns'` | `'us'` | `'ms'`
 {: .enum }
