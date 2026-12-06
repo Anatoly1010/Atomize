@@ -1,4 +1,4 @@
-"""Insys_FPGA_if in test mode: TTL rows built from the DAC pulses, the AMP_ON limits and the refusals."""
+"""Insys_FPGA_if in test mode: TTL rows built from the DAC pulses, the DAC time limits and the refusals."""
 import pathlib
 import sys
 
@@ -137,12 +137,28 @@ def test_refusals(pb, call, message):
         call(pb)
 
 
-def test_amp_on_length_limit(pb):
+def test_dac_time_limit_sums_separate_pulses(pb):
     pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='800 ns')
     pb.awg_pulse(name='P1', start='1001.6 ns', length='1600 ns', frequency='50 MHz')
-    pb.awg_pulse(name='P2', start='2700.8 ns', length='320 ns', frequency='50 MHz')
-    with pytest.raises(ValueError, match='max_amp_on_length'):
+    # two separate AMP_ON pulses, each shorter than the limit
+    pb.awg_pulse(name='P2', start='5001.6 ns', length='1600 ns', frequency='50 MHz')
+    with pytest.raises(ValueError, match='max_dac_time'):
         pb.pulser_update()
+
+
+def test_dac_time_limit_counts_overlap_once(pb):
+    pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='800 ns')
+    pb.awg_pulse(name='P1', start='1001.6 ns', length='1600 ns', frequency='50 MHz')
+    pb.awg_pulse(name='P2', start='1801.6 ns', length='1600 ns', frequency='50 MHz')
+    pb.pulser_update()
+
+
+def test_long_amp_on_is_allowed(pb):
+    pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='800 ns')
+    for i in range(8):
+        pb.awg_pulse(name=f'P{i}', start=f'{1001.6 + 499.2 * i:.1f} ns', length='32 ns', frequency='50 MHz')
+    assert rows(pb, 'AMP_ON') == [(41.6, 4528.0)]
+    pb.pulser_update()
 
 
 def test_duty_ratio_uses_dac_pulses(pb):

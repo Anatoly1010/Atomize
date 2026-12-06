@@ -26,7 +26,7 @@ class Insys_FPGA_if(Insys_FPGA):
         specific_parameters_if = cutil.read_specific_parameters(path_config_file_if)
         self.amp_on_lead_if = float(specific_parameters_if['amp_on_lead'])
         self.amp_on_trail_if = float(specific_parameters_if['amp_on_trail'])
-        self.max_amp_on_length_if = float(specific_parameters_if['max_amp_on_length'])
+        self.max_dac_time_if = float(specific_parameters_if['max_dac_time'])
         self.min_duty_ratio_if = float(specific_parameters_if['min_duty_ratio'])
 
         super().__init__()
@@ -156,7 +156,8 @@ class Insys_FPGA_if(Insys_FPGA):
     def _amp_on_rows(self, gates):
         """
         AMP_ON from (start - amp_on_lead) to (end + amp_on_trail) of every DAC pulse; overlapping
-        or touching ones are merged. Checks max_amp_on_length and min_duty_ratio (repetition period / DAC pulse time)
+        or touching ones are merged. Checks the DAC pulse time per period (overlaps counted once)
+        against max_dac_time and min_duty_ratio (repetition period / DAC pulse time)
         """
         channel = self.channel_dict_pulser['AMP_ON']
         if len(gates) == 0:
@@ -173,15 +174,13 @@ class Insys_FPGA_if(Insys_FPGA):
         amp_on = self.process_pulses(np.asarray(rows, dtype = np.int64), channel)
         amp_on[:, 1:] += self.constant_shift_pulser
 
-        lengths = (amp_on[:, 2] - amp_on[:, 1]) * self.timebase_pulser
-        longest = round(float(lengths.max()), 1)
-        if longest > self.max_amp_on_length_if:
-            raise ValueError(f'AMP_ON pulse of {longest} ns is longer than max_amp_on_length ({self.max_amp_on_length_if} ns)')
         dac_time = 0.0
         last = -np.inf
         for st, end in sorted(dac):
             dac_time += max(0.0, end - max(st, last))
             last = max(last, end)
+        if round(dac_time, 1) > self.max_dac_time_if:
+            raise ValueError(f'DAC pulses are on {round(dac_time, 1)} ns per period, more than max_dac_time ({self.max_dac_time_if} ns)')
         ratio = self._rep_time_ns() / dac_time
         if ratio < self.min_duty_ratio_if:
             raise ValueError(f'DAC pulses are on {round(dac_time, 1)} ns per period: repetition period / DAC pulse time is {ratio:.0f}, '
