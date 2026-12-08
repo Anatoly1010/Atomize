@@ -7,7 +7,7 @@ import uuid
 import atomize.main.local_config as lconf
 
 
-REBOOT_REQUIRED = 'FPGA recovery requires reboot. Reboot the computer before starting another acquisition.'
+REBOOT_REQUIRED = 'FPGA recovery requires a power cycle. Switch the computer off completely (a reboot is not enough) before starting another acquisition.'
 _OWNER_KEYS = ('PID', 'Started', 'Boot', 'Token')
 
 
@@ -86,7 +86,7 @@ def blocking_reason(path=None):
     if not data.get('Boot'):
         if _legacy_previous_boot(path):
             return None
-        return 'Insys FPGA is marked busy without owner information. Stop the active acquisition or reboot the computer.'
+        return 'Insys FPGA is marked busy without owner information. Stop the active acquisition or switch the computer off completely.'
     if data.get('Recovery') == 'Required':
         return REBOOT_REQUIRED
     if not current_boot:
