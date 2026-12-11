@@ -15,7 +15,7 @@ class Insys_FPGA_if(Insys_FPGA):
     The user sets DETECTION (one per sequence), LASER_1 and LASER_2 with pulser_pulse() and the
     DAC pulses with awg_pulse(). TRIGGER_AWG, AMP_ON and LNA_PROTECT follow the DAC pulses.
     A DETECTION pulse is required: it triggers the ADC, and the card freezes without it.
-    LNA_PROTECT is inverted (high = protection off): it mirrors DETECTION outside AMP_ON.
+    LNA_PROTECT is inverted (high = protection off): it mirrors DETECTION outside AMP_ON and the LNA delays around it.
     DAC pulses are moved with awg_shift / awg_increment / awg_pulse_reset / awg_redefine_start; pulser_* functions
     act on DETECTION and LASER pulses only.
     """
@@ -26,6 +26,8 @@ class Insys_FPGA_if(Insys_FPGA):
         specific_parameters_if = cutil.read_specific_parameters(path_config_file_if)
         self.amp_on_lead_if = float(specific_parameters_if['amp_on_lead'])
         self.amp_on_trail_if = float(specific_parameters_if['amp_on_trail'])
+        self.lna_delay_after_if = float(specific_parameters_if.get('lna_delay_after', 0))
+        self.lna_gap_before_if = float(specific_parameters_if.get('lna_gap_before', 0))
         self.max_dac_time_if = float(specific_parameters_if['max_dac_time'])
         self.min_duty_ratio_if = float(specific_parameters_if['min_duty_ratio'])
 
@@ -189,12 +191,16 @@ class Insys_FPGA_if(Insys_FPGA):
 
     def _lna_protect_rows(self, detection, amp_on):
         """
-        LNA_PROTECT (high = protection off) over DETECTION, cut out where AMP_ON is on
+        LNA_PROTECT (high = protection off): high from lna_delay_after after the end of an AMP_ON
+        to lna_gap_before before the next AMP_ON, then cut to the DETECTION window
         """
         bit = 2**self.channel_dict_pulser['LNA_PROTECT']
+        lead = ceil(round(self.lna_gap_before_if / self.timebase_pulser, 6))
+        trail = ceil(round(self.lna_delay_after_if / self.timebase_pulser, 6))
         rows = []
         for _, st, end in detection:
             for _, a_st, a_end in amp_on:
+                a_st, a_end = a_st - lead, a_end + trail
                 if a_end <= st or a_st >= end:
                     continue
                 if a_st > st:

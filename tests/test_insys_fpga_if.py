@@ -50,6 +50,16 @@ def test_separate_amp_on_and_detection_inside_amp_on(pb):
     assert rows(pb, 'LNA_PROTECT') == [(1200.0, 2041.6)]
 
 
+def test_lna_protect_delays(pb):
+    pb.lna_gap_before_if, pb.lna_delay_after_if = 32, 160
+    pb.pulser_pulse(name='D', channel='DETECTION', start='0 ns', length='3200 ns')
+    pb.awg_pulse(name='P1', start='1001.6 ns', length='32 ns', frequency='50 MHz')
+    assert rows(pb, 'AMP_ON') == [(41.6, 1033.6)]
+    assert rows(pb, 'LNA_PROTECT') == [(0.0, 9.6), (1193.6, 3200.0)]
+    pb.pulser_redefine_start(name='D', start='1104 ns')
+    assert rows(pb, 'LNA_PROTECT') == [(1193.6, 4304.0)]
+
+
 def test_detection_required(pb):
     pb.awg_pulse(name='P1', start='1001.6 ns', length='32 ns', frequency='50 MHz')
     with pytest.raises(ValueError, match='DETECTION pulse is required'):
