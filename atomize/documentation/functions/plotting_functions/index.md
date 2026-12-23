@@ -30,12 +30,18 @@ Right-click in the Current Plots dock area to access:
 
 ### Graph docks — mouse / keyboard
 
+Click a curve, or its name in the legend, to make it **active**: it goes on top and its name is highlighted. `Alt` and `Ctrl` + drag then act on the active curve from anywhere in the plot. With no active curve, they act on the curve under the cursor, which becomes active. Click the highlighted name to have no active curve again.
+
+The **Move**, **Scale** and **Ruler** buttons in the plot header do the same without the keys: while one is pressed, a plain left-drag moves or scales the active curve (the nearest one if none is active) or draws the ruler. Press the button again to return to zooming; switching **Ruler** off also removes the ruler. In a narrow plot the buttons are shortened to **M**, **S** and **R**. 2D plots have only **Ruler**. The **?** button lists all mouse actions.
+
 | Action | Result |
 | ------ | ------ |
 | Middle-click curve name in legend  | Remove the curve from the graph |
-| Left-click curve name in legend    | Bring the curve to the top layer |
-| `Alt` + drag a curve               | Shift it vertically or horizontally |
-| `Ctrl` + drag a curve              | Scale it vertically |
+| Left-click a curve or its name     | Make the curve active and bring it to the top layer |
+| Left-click the line in the legend  | Hide / show the curve |
+| Right-click curve name in legend   | Menu: Bring to front, Reset shift and scale, Hide, Delete |
+| `Alt` + drag                       | Shift the active curve vertically or horizontally |
+| `Ctrl` + drag                      | Scale the active curve vertically |
 | `Alt` + Left-click a curve         | Reset its shift and scale to original values |
 | Double-click                       | Show/hide cross-hair (1D) or cross-section (2D) widget |
 | Middle-click                       | Lock the cross-hair or cross-section widget in its current position |

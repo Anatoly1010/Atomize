@@ -10,6 +10,7 @@ from pathlib import Path
 from pyqtgraph.dockarea import Dock
 from pyqtgraph.dockarea.Dock import DockLabel
 from atomize.general_modules.gui_style import style_file_dialog, REFINED_THEME, REFINED_STYLES
+from atomize.general_modules.gui_forms import help_chip
 from PyQt6 import QtWidgets, QtCore, QtGui, sip
 import atomize.main.local_config as lconf
 import atomize.general_modules.last_dir as ldir
@@ -86,6 +87,46 @@ def get_widget(rank, name):
         2: CrossSectionDock,
         }[rank](name=name)
 
+DRAG_TIPS = {
+    'move': 'Drag the active curve (Alt + drag)',
+    'scale': 'Drag up or down to scale the active curve (Ctrl + drag)',
+    'ruler': 'Drag to measure a distance (Shift + drag). Switch off to remove the ruler',
+}
+
+CURVE_HELP = (
+    ('Click a curve or its name', 'make it active: on top, name highlighted'),
+    ('Click the active name', 'no active curve'),
+    ('Alt + drag', 'move the active curve'),
+    ('Ctrl + drag', 'scale the active curve vertically'),
+    ('Alt + click a curve', 'reset its shift and scale'),
+    ('Click the line in the legend', 'hide / show the curve'),
+    ('Right-click a curve name', 'curve menu'),
+    ('Middle-click a curve name', 'delete the curve'),
+)
+
+def plot_help(rows=(), widget_name='cross-hair'):
+    """Rich-text table of the mouse actions of a plot."""
+    rows += (
+        ('Shift + drag', 'ruler'),
+        ('Shift + Ctrl + drag', 'ruler without snapping'),
+        ('Shift', 'remove the ruler'),
+        ('Double-click', f'show / hide the {widget_name}'),
+        ('Middle-click', f'lock / unlock the {widget_name}'),
+        ('Drag', 'zoom into a box'),
+        ('Wheel', 'zoom'),
+        ('Right-click', 'plot menu'),
+    )
+    return '<table cellspacing="2">' + ''.join(
+        f'<tr><td><b>{keys}</b>&nbsp;&nbsp;</td><td>{action}</td></tr>' for keys, action in rows) + '</table>'
+
+def drag_action(mode):
+    """What a left drag does: a held key wins over the pressed header button."""
+    modifiers = QtGui.QGuiApplication.keyboardModifiers()
+    keys = QtCore.Qt.KeyboardModifier
+    if modifiers & keys.ShiftModifier or (mode == 'ruler' and modifiers == keys.ControlModifier):
+        return 'ruler'
+    return {keys.ControlModifier: 'scale', keys.AltModifier: 'move'}.get(modifiers, mode)
+
 class ElidedItemDelegate(QtWidgets.QStyledItemDelegate):
     """Let the list width determine where long labels are shortened."""
 
@@ -104,6 +145,12 @@ class WorkspaceDockLabel(DockLabel):
         self.setFixedHeight(24)
         self.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
 
+    def minimumSizeHint(self):
+        # the space kept for the header buttons must not limit how narrow a plot can be
+        size = super().minimumSizeHint()
+        size.setWidth(max(0, size.width() - self.contentsMargins().right()))
+        return size
+
 
 class WorkspaceDock(Dock):
     def __init__(self, *args, **kwargs):
@@ -118,6 +165,8 @@ class WorkspaceDock(Dock):
 
 class CloseableDock(WorkspaceDock):
     docklist = []
+    DRAG_MODES = ('ruler',)
+    FULL_NAMES_WIDTH = 380
     def __init__(self, *args, **kwargs):
         # Default 'closable' to False to prevent pyqtgraph's native button from interfering
         kwargs.setdefault('closable', False)
@@ -131,10 +180,14 @@ class CloseableDock(WorkspaceDock):
         self.close_button.setToolTip('Hide plot')
         self.close_button.raise_()
         self.close_button.clicked.connect(self.close)
+        self.header_buttons = [self.close_button]
+        self.mode_buttons = {}
 
         widget = kwargs.get('widget')
         if isinstance(widget, pg.PlotWidget):
             self.add_auto_range_button(widget.getPlotItem())
+            if isinstance(widget, CrosshairPlotWidget):
+                self.add_mode_buttons(widget)
         elif isinstance(widget, pg.ImageView) and isinstance(widget.getView(), pg.PlotItem):
             self.add_auto_range_button(widget.getView())
 
@@ -149,8 +202,40 @@ class CloseableDock(WorkspaceDock):
         self.auto_range_button.setToolTip('Show all · Auto range')
         self.auto_range_button.clicked.connect(plot_item.autoBtnClicked)
         plot_item.hideButtons()
-        self.label.setContentsMargins(0, 0, 22, 0)
+        self.header_buttons.append(self.auto_range_button)
         self.update_button_layout()
+
+    def help_text(self):
+        return plot_help()
+
+    def add_mode_buttons(self, target):
+        """Header buttons that make a plain left drag move, scale or measure."""
+        self.drag_target = target
+        self.help_button = help_chip(self.help_text())
+        self.help_button.setParent(self)
+        self.header_buttons.append(self.help_button)
+        for mode in reversed(self.DRAG_MODES):
+            button = QtWidgets.QPushButton(self)
+            button.setCheckable(True)
+            button.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+            button.setStyleSheet(REFINED_STYLES['DOCK_CLOSE_STYLE'])
+            button.setToolTip(DRAG_TIPS[mode])
+            button.toggled.connect(lambda checked, m=mode: self.set_drag_mode(m, checked))
+            self.mode_buttons[mode] = button
+            self.header_buttons.append(button)
+        self.update_button_layout()
+
+    def set_drag_mode(self, mode, checked):
+        if checked:
+            self.drag_target.drag_mode = mode
+            for other, button in self.mode_buttons.items():
+                if other != mode:
+                    button.setChecked(False)
+        else:
+            if self.drag_target.drag_mode == mode:
+                self.drag_target.drag_mode = ''
+            if mode == 'ruler':
+                self.drag_target._clear_ruler()
 
     def containerChanged(self, container):
         """Triggered by pyqtgraph when the dock moves (including floating)."""
@@ -166,13 +251,20 @@ class CloseableDock(WorkspaceDock):
         self.update_button_layout()
 
     def update_button_layout(self):
-        """Positions the button relative to the current dock size."""
-        if hasattr(self, 'close_button'):
-            self.close_button.move(max(0, self.width() - 22), 3)
-            self.close_button.raise_()
-        if hasattr(self, 'auto_range_button'):
-            self.auto_range_button.move(max(0, self.width() - 44), 3)
-            self.auto_range_button.raise_()
+        """Line the header buttons up from the right edge; short names in a narrow dock."""
+        if not hasattr(self, 'header_buttons'):
+            return
+        full = self.width() >= self.FULL_NAMES_WIDTH
+        for mode, button in self.mode_buttons.items():
+            button.setText(mode.capitalize() if full else mode[0].upper())
+            text_width = button.fontMetrics().horizontalAdvance(button.text())
+            button.setFixedSize(max(18, text_width + 12), 18)
+        x = self.width()
+        for button in self.header_buttons:
+            x -= button.width() + 4
+            button.move(max(0, x), 3 + (18 - button.height()) // 2)
+            button.raise_()
+        self.label.setContentsMargins(0, 0, self.width() - max(0, x), 0)
 
     def close(self):
         self.setParent(None)
@@ -201,6 +293,8 @@ class CrosshairPlotWidget(pg.PlotWidget):
         self.click_count_1d = 0
         self.axis = ['', '']
         self.cross_section = 0
+        self.drag_mode = ''
+        self._drag = ''
 
         self.plot_item = self.getPlotItem()
 
@@ -392,7 +486,7 @@ class CrosshairPlotWidget(pg.PlotWidget):
 
         Returns dict {view_x, view_y, x_text, y_text, color, item, cur_view_x, cur_view_y}
         in display coordinates (with siFormat labels), or None if no eligible curves.
-        When `restrict_to` is a PlotDataItem, only that curve is searched (used by
+        `restrict_to` is an optional list of the only curves to search (used by
         the ruler after the drag has locked onto a specific curve).
         """
         item = self.getPlotItem()
@@ -419,7 +513,7 @@ class CrosshairPlotWidget(pg.PlotWidget):
         for data_item in item.items:
             if not (isinstance(data_item, pg.PlotDataItem) and data_item.isVisible()):
                 continue
-            if restrict_to is not None and data_item is not restrict_to:
+            if restrict_to is not None and data_item not in restrict_to:
                 continue
             xdata_0, ydata_0 = data_item.xData, data_item.yData
             if xdata_0 is None or len(xdata_0) < 2:
@@ -584,16 +678,29 @@ class CrosshairPlotWidget(pg.PlotWidget):
         widget = self
 
         def wrapper(ev, axis=None):
-            modifiers = QtGui.QGuiApplication.keyboardModifiers()
-            is_left = (ev.button() == QtCore.Qt.MouseButton.LeftButton or
-                       bool(ev.buttons() & QtCore.Qt.MouseButton.LeftButton))
-            if is_left and (modifiers & QtCore.Qt.KeyboardModifier.ShiftModifier):
-                ev.accept()
-                widget._on_ruler_drag(ev)
-                return
-            orig(ev, axis=axis)
+            if axis is not None or not widget.left_drag(ev):
+                orig(ev, axis=axis)
 
         vb.mouseDragEvent = wrapper
+
+    def left_drag(self, ev, grabbed=None):
+        """Measure, move or scale with a left drag; False leaves the drag to the view."""
+        if ev.isStart():
+            self._drag = drag_action(self.drag_mode) if ev.button() == QtCore.Qt.MouseButton.LeftButton else ''
+            if self._drag in ('move', 'scale') and not self.pick_curve(ev, grabbed):
+                self._drag = ''
+        if not self._drag:
+            return False
+        ev.accept()
+        if self._drag == 'ruler':
+            self._on_ruler_drag(ev)
+        else:
+            self.drag_curve(self._drag, ev)
+        return True
+
+    def pick_curve(self, ev, grabbed):
+        """Choose the curve a drag acts on; replaced by CrosshairDock."""
+        return False
 
     def _install_ruler_key_toggle(self):
         # A lone Shift key-press (no drag) hides a ruler that's already drawn, so
@@ -663,7 +770,8 @@ class CrosshairPlotWidget(pg.PlotWidget):
         disabled or yields nothing.
         """
         if snap:
-            res = self._snap_to_nearest_point(scene_pos, restrict_to=locked_item)
+            only = None if locked_item is None else [locked_item]
+            res = self._snap_to_nearest_point(scene_pos, restrict_to=only)
             if res is not None:
                 return {
                     'x': res['view_x'],
@@ -929,6 +1037,7 @@ class CrosshairDock(CloseableDock):
         (255, 221, 153),   # sand
     ]
     TRACK_COLORS = (CURVE_PALETTE[7], CURVE_PALETTE[2])
+    DRAG_MODES = ('move', 'scale', 'ruler')
 
     @staticmethod
     def _overflow_color(n):
@@ -973,6 +1082,9 @@ class CrosshairDock(CloseableDock):
         self.ver_line_1 = 0
         self.ver_line_2 = 0
         self.plot_widget = CrosshairPlotWidget()
+        self.plot_widget.pick_curve = self.pick_curve
+        self.plot_widget.drag_curve = self.drag_curve
+        self.active_curve = None
 
         # Disabling AutoRange:
         #item = self.plot_widget.getPlotItem()
@@ -980,6 +1092,8 @@ class CrosshairDock(CloseableDock):
         #vb.disableAutoRange( axis = vb.YAxis )
 
         self.legend = self.plot_widget.addLegend(offset = (-20, 20), horSpacing = 25, verSpacing = 0)
+        # above the active curve, so a curve under the legend does not take its clicks
+        self.legend.setZValue(2)
         #self.plot_widget.setBackground(None)
         kwargs['widget'] = self.plot_widget
         super(CrosshairDock, self).__init__(**kwargs)
@@ -1025,9 +1139,13 @@ class CrosshairDock(CloseableDock):
         self.used_symbols = {}
         self.used_brush = {}
         self.curves = {}
+        self.active_curve = None
         # the vertical marker lines go with the plot items; let the next plot re-add them
         self.ver_line_1 = 0
         self.ver_line_2 = 0
+
+    def help_text(self):
+        return plot_help(CURVE_HELP)
 
     def hide_cross_hair(self):
         self.plot_widget.hide_cross_hair()
@@ -1283,134 +1401,132 @@ class CrosshairDock(CloseableDock):
             self.bottom_axis_text = self.plot_widget.getAxis('bottom').labelText
             self.bottom_axis_units = self.plot_widget.getAxis('bottom').labelUnits
 
-    def activate_by_legend(self, curve, ev):
-        if ev.button() == QtCore.Qt.MouseButton.LeftButton:
-            ev.accept()
-            
+    def activate(self, curve):
+        """Make a curve active: on top, its legend name highlighted; None for no active curve."""
+        previous, self.active_curve = self.active_curve, curve
+        if curve is not previous:
+            self.mark_name(previous, False)
+            self.mark_name(curve, True)
+        if curve is not None:
             for c in self.curves.values():
                 c.setZValue(0)
-
-            curve.setZValue(1000)
+            curve.setZValue(1)
             curve.setOpacity(1.0)
-
             self.flash_curve(curve)
 
+    def mark_name(self, curve, active):
+        label = self.legend.getLabel(curve) if curve is not None else None
+        if label is not None:
+            color = REFINED_THEME.accent if active else self.legend.labelTextColor()
+            label.setText(label.text, bold=active, color=color)
+            self.legend.updateSize()
+
+    def activate_by_legend(self, curve, ev):
+        ev.accept()
+        if ev.button() == QtCore.Qt.MouseButton.LeftButton:
+            self.activate(None if curve is self.active_curve else curve)
         elif ev.button() == QtCore.Qt.MouseButton.MiddleButton:
-            ev.accept()
             self.del_item(curve)
+        else:
+            self.curve_menu(curve).popup(ev.screenPos().toPoint())
+
+    def curve_menu(self, curve):
+        """Right-click menu of a legend name; the text after the tab is the shortcut."""
+        menu = QtWidgets.QMenu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.addAction('Bring to front\tClick the name', lambda: self.activate(curve))
+        menu.addAction('Reset shift and scale\tAlt + click the curve', lambda: self.reset_position(curve))
+        menu.addAction(('Hide' if curve.isVisible() else 'Show') + '\tClick the line in the legend',
+                       lambda: self.toggle_curve(curve))
+        menu.addAction('Delete\tMiddle-click the name', lambda: self.del_item(curve))
+        return menu
+
+    def toggle_curve(self, curve):
+        curve.setVisible(not curve.isVisible())
+        for sample, _ in self.legend.items:
+            sample.update()
+
+    def reset_position(self, curve):
+        curve.setTransform(QtGui.QTransform())
+        curve.setPos(0, 0)
+        curve.setClipToView(self.plot_widget.plot_item.clipToViewMode())
 
     def handle_click(self, curve, ev):
         modifiers = QtGui.QGuiApplication.keyboardModifiers()
-
-        if (ev.button() == QtCore.Qt.MouseButton.LeftButton and
-            modifiers == QtCore.Qt.KeyboardModifier.AltModifier):
+        keys = QtCore.Qt.KeyboardModifier
+        if (ev.button() == QtCore.Qt.MouseButton.LeftButton and not ev.double()
+                and modifiers in (keys.NoModifier, keys.AltModifier)):
             ev.accept()
-            
-            curve.setTransform(QtGui.QTransform()) 
-            curve.setPos(0, 0)
-            curve.setClipToView(self.plot_widget.plot_item.clipToViewMode())
-
-            self.flash_curve(curve)
-
+            if modifiers == keys.AltModifier:
+                self.reset_position(curve)
+            self.activate(curve)
         else:
             ev.ignore()
 
     def flash_curve(self, curve, duration=100, width=2):
         if sip.isdeleted(curve):
             return
-                
+
         p = pg.mkPen(curve.opts['pen'])
-        old_w = p.width()
-        
         p.setWidth(width)
         curve.setPen(p)
-        
+
         def safe_restore():
             if not sip.isdeleted(curve):
-                p.setWidth(old_w)
+                p.setWidth(1)
                 curve.setPen(p)
-                
+
         QtCore.QTimer.singleShot(duration, safe_restore)
 
     def handle_drag(self, curve, ev):
-        is_left_click = ev.button() == QtCore.Qt.MouseButton.LeftButton or (ev.buttons() & QtCore.Qt.MouseButton.LeftButton)
-
-        if is_left_click:
-            modifiers = QtGui.QGuiApplication.keyboardModifiers()
-            if modifiers & QtCore.Qt.KeyboardModifier.ShiftModifier:
-                ev.accept()
-                self.plot_widget._on_ruler_drag(ev)
-                return
-
-            # plain drag stays with the view (pan / zoom box)
-            if ev.isStart() and modifiers not in (QtCore.Qt.KeyboardModifier.ControlModifier,
-                                                  QtCore.Qt.KeyboardModifier.AltModifier):
-                ev.ignore()
-                return
-
-            ev.accept()
-
-            if ev.isStart():
-                self.flash_curve(curve)
-                # clip-to-view ignores the item offset, so a shifted curve is clipped wrong
-                if modifiers == QtCore.Qt.KeyboardModifier.AltModifier:
-                    curve.setClipToView(False)
-
-            if not ev.isFinish():
-                delta_scene = ev.scenePos() - ev.lastScenePos()
-                
-                if modifiers == QtCore.Qt.KeyboardModifier.ControlModifier:
-                    x_data, y_data = curve.getData()
-                    if y_data is not None and len(y_data) > 0:
-                        # Vertical scaling pivots about the point grabbed at the
-                        # start of the drag, so whatever the user puts the cursor
-                        # on (typically the baseline) stays fixed while the curve
-                        # scales. Capture, once per drag, the data value sitting
-                        # under the cursor and the view-y it occupies. Both are
-                        # in the curve's display space, so this is correct in log
-                        # mode as well (view_y = data_y * m22 + curve.y()).
-                        vb = curve.getViewBox()
-                        if vb is not None and (ev.isStart() or
-                                               not hasattr(curve, '_scale_pivot_view_y')):
-                            pivot_view_y = vb.mapSceneToView(ev.buttonDownScenePos()).y()
-                            m22_0 = curve.transform().m22() or 1.0
-                            curve._scale_pivot_view_y = pivot_view_y
-                            curve._scale_pivot_data_y = (pivot_view_y - curve.y()) / m22_0
-
-                        sensitivity = 0.005
-                        factor = 1.0 - (delta_scene.y() * sensitivity)
-                        factor = max(0.1, min(factor, 10.0))
-
-                        new_sy = curve.transform().m22() * factor
-                        curve.setTransform(QtGui.QTransform().scale(1.0, new_sy))
-
-                        # Re-translate so the grabbed point keeps its screen y.
-                        if hasattr(curve, '_scale_pivot_view_y'):
-                            curve.setY(curve._scale_pivot_view_y
-                                       - curve._scale_pivot_data_y * new_sy)
-
-                elif modifiers == QtCore.Qt.KeyboardModifier.AltModifier:
-                    p1 = curve.mapToParent(ev.pos())
-                    p2 = curve.mapToParent(ev.lastPos())
-                    diff = p1 - p2
-                    
-                    new_pos = curve.pos() + diff
-                    curve.setPos(new_pos.x(), new_pos.y())
-
-            if ev.isFinish():
-                p = pg.mkPen(curve.opts['pen'])
-                p.setWidth(1)
-                curve.setPen(p)
-                curve.setZValue(0)
-                # forget the per-drag pivot so the next Ctrl-drag re-grabs
-                if hasattr(curve, '_scale_pivot_view_y'):
-                    del curve._scale_pivot_view_y
-                    del curve._scale_pivot_data_y
-
-        else:
+        """A drag that starts on a curve; plain drags stay with the view (pan / zoom box)."""
+        if not self.plot_widget.left_drag(ev, curve):
             ev.ignore()
 
+    def pick_curve(self, ev, grabbed):
+        """Active curve, else the grabbed one, else (header button pressed) the nearest one."""
+        curve = self.active_curve
+        if curve is None or not curve.isVisible():
+            curve = grabbed
+        if curve is None and self.plot_widget.drag_mode:
+            nearest = self.plot_widget._snap_to_nearest_point(
+                ev.buttonDownScenePos(), restrict_to=list(self.curves.values()))
+            curve = nearest and nearest['item']
+        if curve is None:
+            return False
+        self.activate(curve)
+        return True
+
+    def drag_curve(self, action, ev):
+        """Move or scale the active curve by one step of the drag."""
+        curve = self.active_curve
+        if curve is None:
+            return
+        vb = self.plot_item.vb
+        if ev.isStart():
+            # clip-to-view ignores the item offset, so a shifted curve is clipped wrong
+            if action == 'move':
+                curve.setClipToView(False)
+            # scaling keeps the point under the cursor (typically the baseline) in place
+            view_y = vb.mapSceneToView(ev.buttonDownScenePos()).y()
+            self._pivot = view_y, (view_y - curve.y()) / (curve.transform().m22() or 1.0)
+
+        if ev.isFinish():
+            return
+        if action == 'move':
+            diff = vb.mapSceneToView(ev.scenePos()) - vb.mapSceneToView(ev.lastScenePos())
+            curve.setPos(curve.x() + diff.x(), curve.y() + diff.y())
+        else:
+            sensitivity = 0.005
+            factor = 1.0 - (ev.scenePos() - ev.lastScenePos()).y() * sensitivity
+            factor = max(0.1, min(factor, 10.0))
+            new_sy = curve.transform().m22() * factor
+            curve.setTransform(QtGui.QTransform().scale(1.0, new_sy))
+            curve.setY(self._pivot[0] - self._pivot[1] * new_sy)
+
     def del_item(self, item):
+        if item is self.active_curve:
+            self.active_curve = None
         self.plot_widget.removeItem(item)
         key_name = list(self.curves.keys())[list(self.curves.values()).index(item)]
         self.curves.pop(key_name, None)
@@ -1658,6 +1774,9 @@ class CrossSectionDock(CloseableDock):
         # stays full resolution. Modest (~1.3x at the 4M-cell cap), free below.
         self.imageItem.setAutoDownsample(True)
         super(CrossSectionDock, self).__init__(**kwargs)
+        self.drag_mode = ''
+        self._drag = ''
+        self.add_mode_buttons(self)
         self.closeClicked.connect(self.hide_cross_section)
         self.cross_section_enabled = False
         self.search_mode = False
@@ -1776,6 +1895,9 @@ class CrossSectionDock(CloseableDock):
         self.line.sigPositionChanged.connect(self._refresh_ruler_z)
 
         self.first_render = True
+
+    def help_text(self):
+        return plot_help(widget_name='cross-section')
 
     def on_time_click(self, ev):
         if ev.button() == QtCore.Qt.MouseButton.LeftButton:
@@ -2450,10 +2572,10 @@ class CrossSectionDock(CloseableDock):
         dock = self
 
         def wrapper(ev, axis=None):
-            modifiers = QtGui.QGuiApplication.keyboardModifiers()
-            is_left = (ev.button() == QtCore.Qt.MouseButton.LeftButton or
-                       bool(ev.buttons() & QtCore.Qt.MouseButton.LeftButton))
-            if is_left and (modifiers & QtCore.Qt.KeyboardModifier.ShiftModifier):
+            if ev.isStart():
+                left = ev.button() == QtCore.Qt.MouseButton.LeftButton
+                dock._drag = drag_action(dock.drag_mode) if left else ''
+            if axis is None and dock._drag == 'ruler':
                 ev.accept()
                 dock._on_ruler_drag(ev)
                 return

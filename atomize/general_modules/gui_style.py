@@ -602,6 +602,7 @@ def build_refined_styles(theme=REFINED_THEME):
             border-radius: 3px; padding: 0px; outline: none; }}
         QPushButton:hover {{ background: {hover}; color: {fg}; border-color: {dim}; }}
         QPushButton:focus {{ border: 1px solid {accent}; }}
+        QPushButton:checked {{ background: {panel}; color: {accent}; border-color: {accent}; }}
     """
     styles['PLOT_LIST_STYLE'] = styles['LIST_STYLE'] + f"""
         QListView {{ border-top: none; padding: 1px; }}
