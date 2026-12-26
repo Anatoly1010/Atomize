@@ -10,6 +10,10 @@ from pyvisa.constants import StopBits, Parity
 import atomize.main.local_config as lconf
 import atomize.device_modules.config.config_utils as cutil
 import atomize.general_modules.general_functions as general
+try:
+    import atomize.control_center.field_param as field_param
+except ImportError:
+    field_param = None
 
 class ITC_FC:
     #### Basic interaction functions
@@ -148,7 +152,7 @@ class ITC_FC:
                             
                         # it takes a lot to process the command
                         #general.wait('70 ms')
-                        
+                        self._write_field_status(self.field)
                         return self.field
 
             elif len(field) == 0:
@@ -175,6 +179,15 @@ class ITC_FC:
                 return answer
             else:
                 assert(1 == 2), 'Invalid argument; field: float'
+
+    def _write_field_status(self, field):
+        """Keep the field shown by the other windows up to date."""
+        if field_param is None:
+            return
+        try:
+            field_param.write_field(field)
+        except OSError:
+            pass
 
     ##### UNDOCUMENTED; FOR TEST ONLY
     def magnet_pid(self, p = 100, i = 0.15, d = 0.08, tpid = 2):
