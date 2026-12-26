@@ -2158,6 +2158,8 @@ class Insys_FPGA:
         self._det_rows_phases = 1
         if self.test_flag != 'test':
             self._board_released = False
+            if not insys_status.card_present():
+                raise RuntimeError(insys_status.CARD_NOT_FOUND)
             self._status_owner = insys_status.claim(self.path_status_file)
             try:
                 result = self.initBrd()

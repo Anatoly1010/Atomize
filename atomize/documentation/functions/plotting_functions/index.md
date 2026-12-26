@@ -34,15 +34,19 @@ Click a curve, or its name in the legend, to make it **active**: it goes on top 
 
 The **Move**, **Scale** and **Ruler** buttons in the plot header do the same without the keys: while one is pressed, a plain left-drag moves or scales the active curve (the nearest one if none is active) or draws the ruler. Press the button again to return to zooming; switching **Ruler** off also removes the ruler. In a narrow plot the buttons are shortened to **M**, **S** and **R**. 2D plots have only **Ruler**. The **?** button lists all mouse actions.
 
+The **Normalize** button (**N** in a narrow plot) scales and shifts the shown curves for comparison. It changes only the display: the data and the saved files keep the original values. With an active curve, every other curve is matched to it by a fit that allows for noise in both curves; curves of a different shape, or of the opposite sign, get the same height instead. With no active curve, or when nothing else is shown, the lowest level of each curve goes to 0 and the highest to 1; noise and single spikes do not decide these levels. Only the shown X range is used, so zoom in to choose the region. On a logarithmic Y axis the curves are only scaled, not shifted.
+
+Two curves drawn together, such as I and Q of one experiment or two curves of one file, are a pair and get the same scale. It is found from the curve with the larger signal; the other one is not shifted, so a nearly zero Q stays nearly zero. If the two curves are not I and Q, for example two temperatures, choose **Unpair** in the curve menu: each curve then gets its own scale at the next press of **Normalize**, also with new live data, until the plot is cleared. Curves drawn by separate `plot_1d()` calls are never paired. The scale is shown after the curve name, for example `ch ×0.0143`, and the numbers on the Y axis no longer apply to that curve. The scale stays fixed when new data arrive; press the button again to update it. Switching FFT, derivative or the logarithmic Y axis resets it.
+
 | Action | Result |
 | ------ | ------ |
 | Middle-click curve name in legend  | Remove the curve from the graph |
 | Left-click a curve or its name     | Make the curve active and bring it to the top layer |
 | Left-click the line in the legend  | Hide / show the curve |
-| Right-click curve name in legend   | Menu: Bring to front, Reset shift and scale, Hide, Delete |
+| Right-click curve name in legend   | Menu: Bring to front, Normalize to 0…1, Unpair (only for a pair), Reset shift and scale, Hide, Delete |
 | `Alt` + drag                       | Shift the active curve vertically or horizontally |
 | `Ctrl` + drag                      | Scale the active curve vertically |
-| `Alt` + Left-click a curve         | Reset its shift and scale to original values |
+| `Alt` + Left-click a curve         | Reset its shift and scale to original values; for an I/Q pair, both curves |
 | Double-click                       | Show/hide cross-hair (1D) or cross-section (2D) widget |
 | Middle-click                       | Lock the cross-hair or cross-section widget in its current position |
 | `Shift` + left-drag                | Ruler — measure distance between two points (snapped) |

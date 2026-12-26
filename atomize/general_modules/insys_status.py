@@ -8,11 +8,22 @@ import atomize.main.local_config as lconf
 
 
 REBOOT_REQUIRED = 'FPGA recovery requires a power cycle. Switch the computer off completely (a reboot is not enough) before starting another acquisition.'
+CARD_NOT_FOUND = 'Insys FPGA card is not found in this computer. Check that the card is installed and powered.'
+_PCI_VENDOR = '0x4953'
 _OWNER_KEYS = ('PID', 'Started', 'Boot', 'Token')
 
 
 def status_path():
     return Path(lconf.ROOT_DIR) / 'libs' / 'status'
+
+
+def card_present():
+    """Look for the card in the PCI list; True if the list cannot be read."""
+    try:
+        vendors = [path.read_text().strip() for path in Path('/sys/bus/pci/devices').glob('*/vendor')]
+    except OSError:
+        return True
+    return not vendors or _PCI_VENDOR in vendors
 
 
 def boot_id():

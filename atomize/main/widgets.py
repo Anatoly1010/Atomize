@@ -99,6 +99,7 @@ CURVE_HELP = (
     ('Alt + drag', 'move the active curve'),
     ('Ctrl + drag', 'scale the active curve vertically'),
     ('Alt + click a curve', 'reset its shift and scale'),
+    ('Normalize button', 'match the other curves to the active one; no active curve: height 0…1'),
     ('Click the line in the legend', 'hide / show the curve'),
     ('Right-click a curve name', 'curve menu'),
     ('Middle-click a curve name', 'delete the curve'),
@@ -118,6 +119,85 @@ def plot_help(rows=(), widget_name='cross-hair'):
     )
     return '<table cellspacing="2">' + ''.join(
         f'<tr><td><b>{keys}</b>&nbsp;&nbsp;</td><td>{action}</td></tr>' for keys, action in rows) + '</table>'
+
+def noise_level(y):
+    """Standard deviation of the point-to-point noise; slow signals do not count."""
+    if len(y) < 9:
+        return 0.0
+    return 1.4826 * float(np.median(np.abs(np.diff(y, 4)))) / math.sqrt(70)
+
+def oscillates(y):
+    """True if the point-to-point changes repeat, as in raw data with a carrier; noise does not."""
+    step = np.diff(y, 4)
+    power = float(np.dot(step, step))
+    return any(abs(np.dot(step[lag:], step[:-lag])) > 0.5 * power for lag in range(5, 13))
+
+def drop_spikes(y):
+    """Copy of y where single points standing alone far above the noise are replaced by their neighbours."""
+    y = np.array(y, dtype=float)
+    if len(y) < 9:
+        return y
+    step = np.diff(y)
+    before, after = step[1:-2], -step[2:-1]
+    jump = np.where(before * after > 0, np.minimum(np.abs(before), np.abs(after)), 0)
+    around = np.maximum(np.abs(step[:-3]), np.abs(step[3:]))
+    spikes = np.flatnonzero((jump > 5 * around) & (jump > 8 * noise_level(y))) + 2
+    y[spikes] = (y[spikes - 1] + y[spikes + 1]) / 2
+    return y
+
+def curve_levels(y):
+    """Lowest and highest level of a curve, not decided by a spike or by the noise."""
+    y = drop_spikes(y)
+    low, high = float(y.min()), float(y.max())
+    if high > low:
+        half = min(len(y) // 40, int((100 * noise_level(y) / (high - low))**2) // 2)
+        if half > 1 and not oscillates(y):
+            # sliding parabola fit: averages the noise, keeps the height of a peak
+            i = np.arange(-half, half + 1)
+            kernel = 3 * (3 * half**2 + 3 * half - 1 - 5 * i**2) / ((2 * half + 3) * (4 * half**2 - 1))
+            smooth = np.convolve(np.pad(y, half, mode='reflect', reflect_type='odd'), kernel, 'valid')
+            # a short oscillating burst is not noise
+            if np.ptp(smooth) > 0.5 * (high - low):
+                low, high = float(smooth.min()), float(smooth.max())
+    return low, high
+
+def match_curve(x, y, x_ref, y_ref, shift=True):
+    """Scale and shift that overlay (x, y) on the reference, or None if their shapes do not agree.
+
+    The fit allows for noise in both curves: a plain least-squares fit makes a
+    noisy curve too small.
+    """
+    curves = []
+    for xs, ys in ((x, y), (x_ref, y_ref)):
+        if len(xs) < 3 or np.sum(np.abs(np.diff(xs))) > 1.5 * np.ptp(xs):
+            return None
+        order = np.argsort(xs, kind='stable')
+        curves.append((xs[order], drop_spikes(ys[order])))
+    (x, y), (x_ref, y_ref) = curves
+    start, stop = max(x[0], x_ref[0]), min(x[-1], x_ref[-1])
+    grid = min((xs[(xs >= start) & (xs <= stop)] for xs in (x, x_ref)), key=len)
+    if len(grid) < 3:
+        return None
+    y, y_ref = np.interp(grid, x, y), np.interp(grid, x_ref, y_ref)
+
+    noise, noise_ref = noise_level(y)**2, noise_level(y_ref)**2
+    mean, mean_ref = (y.mean(), y_ref.mean()) if shift else (0.0, 0.0)
+    var, var_ref = np.mean((y - mean)**2), np.mean((y_ref - mean_ref)**2)
+    common = np.mean((y - mean) * (y_ref - mean_ref))
+    if var <= 0 or var_ref <= 0 or common <= 0:
+        return None
+    similar = common**2 / (var * var_ref)
+    if (similar * (len(grid) - 2) < 16 * (1 - similar)
+            or common**2 < 0.36 * max(var - noise, 0) * max(var_ref - noise_ref, 0)):
+        return None
+
+    equal = var_ref / var
+    ratio = equal
+    if noise > 0 or noise_ref > 0:
+        ratio = float(np.clip(noise_ref / noise if noise > 0 else np.inf, 1e-4 * equal, 1e4 * equal))
+    diff = var_ref - ratio * var
+    scale = float((diff + math.sqrt(diff**2 + 4 * ratio * common**2)) / (2 * common))
+    return scale, float(mean_ref - scale * mean)
 
 def drag_action(mode):
     """What a left drag does: a held key wins over the pressed header button."""
@@ -259,6 +339,10 @@ class CloseableDock(WorkspaceDock):
             button.setText(mode.capitalize() if full else mode[0].upper())
             text_width = button.fontMetrics().horizontalAdvance(button.text())
             button.setFixedSize(max(18, text_width + 12), 18)
+        if hasattr(self, 'normalize_button'):
+            button = self.normalize_button
+            button.setText('Normalize' if full else 'N')
+            button.setFixedSize(max(18, button.fontMetrics().horizontalAdvance(button.text()) + 12), 18)
         x = self.width()
         for button in self.header_buttons:
             x -= button.width() + 4
@@ -1038,6 +1122,7 @@ class CrosshairDock(CloseableDock):
     ]
     TRACK_COLORS = (CURVE_PALETTE[7], CURVE_PALETTE[2])
     DRAG_MODES = ('move', 'scale', 'ruler')
+    FULL_NAMES_WIDTH = 450
 
     @staticmethod
     def _overflow_color(n):
@@ -1098,6 +1183,15 @@ class CrosshairDock(CloseableDock):
         kwargs['widget'] = self.plot_widget
         super(CrosshairDock, self).__init__(**kwargs)
         
+        self.normalize_button = QtWidgets.QPushButton(self)
+        self.normalize_button.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.normalize_button.setStyleSheet(REFINED_STYLES['DOCK_CLOSE_STYLE'])
+        self.normalize_button.setToolTip('Match the other curves to the active one in the shown X range.\n'
+                                         'No active curve: height 0…1. The data are not changed')
+        self.normalize_button.clicked.connect(lambda: self.normalize())
+        self.header_buttons.append(self.normalize_button)
+        self.update_button_layout()
+
         #remove cross-hair
         self.closeClicked.connect(self.hide_cross_hair)
 
@@ -1118,6 +1212,9 @@ class CrosshairDock(CloseableDock):
 
         self.plot_item = self.plot_widget.getPlotItem()
         self.plot_item.ctrl.fftCheck.toggled.connect(self.on_fft_toggled)
+        # a scale found for one kind of Y values is wrong for another
+        for kind in ('fft', 'logY', 'derivative', 'phasemap', 'subtractMean'):
+            getattr(self.plot_item.ctrl, kind + 'Check').toggled.connect(self.reset_normalized)
 
     def reset_curves(self):
         """Forget every curve and refill the colour / symbol pools."""
@@ -1139,6 +1236,9 @@ class CrosshairDock(CloseableDock):
         self.used_symbols = {}
         self.used_brush = {}
         self.curves = {}
+        self.pairs = {}         # I name <-> Q name
+        self.separated = set()  # pairs split by hand
+        self.normalized = {}    # name: (scale, shift)
         self.active_curve = None
         # the vertical marker lines go with the plot items; let the next plot re-add them
         self.ver_line_1 = 0
@@ -1163,6 +1263,11 @@ class CrosshairDock(CloseableDock):
         # Fresh plot (no existing curves) → drop any stale ruler from a prior dataset
         if not self.curves:
             self.plot_widget._clear_ruler()
+
+        shown = set(self.curves)
+        self.unpair(kwargs.get('name', ''))
+        if kwargs.get('scatter', '') == 'False' and np.ndim(args[0]) > 1 and len(args[0]) == 2:
+            self.pair(kwargs.get('name', ''), kwargs.get('name', '') + '_1')
 
         if not hasattr(self.plot_widget, 'y_units'):
             self.plot_widget.y_units = kwargs.get('yscale', '')
@@ -1401,6 +1506,9 @@ class CrosshairDock(CloseableDock):
             self.bottom_axis_text = self.plot_widget.getAxis('bottom').labelText
             self.bottom_axis_units = self.plot_widget.getAxis('bottom').labelUnits
 
+        for name in set(self.curves) - shown:
+            self.restore_normalized(name)
+
     def activate(self, curve):
         """Make a curve active: on top, its legend name highlighted; None for no active curve."""
         previous, self.active_curve = self.active_curve, curve
@@ -1418,8 +1526,13 @@ class CrosshairDock(CloseableDock):
         label = self.legend.getLabel(curve) if curve is not None else None
         if label is not None:
             color = REFINED_THEME.accent if active else self.legend.labelTextColor()
-            label.setText(label.text, bold=active, color=color)
+            name = getattr(curve, 'track_of', None) or self.name_of(curve)
+            scale = self.normalized.get(name, (None,))[0]
+            label.setText(curve.name() + ('' if scale is None else f' ×{scale:.3g}'), bold=active, color=color)
             self.legend.updateSize()
+
+    def name_of(self, curve):
+        return next((name for name, c in self.curves.items() if c is curve), None)
 
     def activate_by_legend(self, curve, ev):
         ev.accept()
@@ -1435,6 +1548,10 @@ class CrosshairDock(CloseableDock):
         menu = QtWidgets.QMenu(self)
         menu.aboutToHide.connect(menu.deleteLater)
         menu.addAction('Bring to front\tClick the name', lambda: self.activate(curve))
+        menu.addAction('Normalize to 0…1', lambda: self.normalize(curve))
+        other = self.pairs.get(self.name_of(curve))
+        if other in self.curves:
+            menu.addAction(f'Unpair from {other}', lambda: self.separate(curve))
         menu.addAction('Reset shift and scale\tAlt + click the curve', lambda: self.reset_position(curve))
         menu.addAction(('Hide' if curve.isVisible() else 'Show') + '\tClick the line in the legend',
                        lambda: self.toggle_curve(curve))
@@ -1447,9 +1564,145 @@ class CrosshairDock(CloseableDock):
             sample.update()
 
     def reset_position(self, curve):
-        curve.setTransform(QtGui.QTransform())
-        curve.setPos(0, 0)
-        curve.setClipToView(self.plot_widget.plot_item.clipToViewMode())
+        """Original shift and scale of a curve, and of the other curve of its I/Q pair."""
+        name = self.name_of(curve)
+        names = (name, self.pairs.get(name))
+        was_normalized = False
+        for name in names:
+            items = [self.curves[name]] if name in self.curves else []
+            if self.normalized.pop(name, None) is not None:
+                was_normalized = True
+                items += [item for item in self.track_curves if item.track_of == name]
+            for item in items:
+                item.setTransform(QtGui.QTransform())
+                item.setPos(0, 0)
+                item.setClipToView(self.plot_widget.plot_item.clipToViewMode())
+                self.mark_name(item, item is self.active_curve)
+        if was_normalized:
+            self.fit_y()
+
+    def pair(self, name, other):
+        """Two curves of one experiment (I and Q): normalized with a common scale."""
+        if frozenset((name, other)) in self.separated:
+            return
+        self.unpair(name)
+        self.unpair(other)
+        self.pairs.update({name: other, other: name})
+
+    def separate(self, curve):
+        """Normalize the two curves of a pair on their own, also after new data, until the plot is cleared."""
+        name = self.name_of(curve)
+        if name in self.pairs:
+            self.separated.add(frozenset((name, self.pairs[name])))
+            self.unpair(name)
+
+    def unpair(self, name):
+        self.pairs.pop(self.pairs.pop(name, None), None)
+
+    def shown_data(self, curve, with_position=False):
+        """X and Y of a curve in the shown X range as drawn (FFT, derivative...), Y never as logarithm."""
+        curve.getData()
+        data = curve._datasetMapped
+        if data is None:
+            return np.empty(0), np.empty(0)
+        x, y = np.asarray(data.x, dtype=float) + curve.x(), np.asarray(data.y, dtype=float)
+        if with_position:
+            y = y * curve.transform().m22() + curve.y()
+        start, stop = self.plot_item.vb.viewRange()[0]
+        keep = np.isfinite(x) & np.isfinite(y) & (x >= start) & (x <= stop)
+        x, y = x[keep], y[keep]
+        return x, 10**y if self.plot_item.ctrl.logYCheck.isChecked() else y
+
+    def main_curve(self, names):
+        """Name of the I curve of a pair, whichever of the two has the larger signal; None if both are flat."""
+        heights = {}
+        for name in names:
+            y = self.shown_data(self.curves[name])[1]
+            if len(y) > 1:
+                low, high = curve_levels(y)
+                heights[name] = high - low
+        name = max(heights, key=heights.get, default=None)
+        return name if name is not None and heights[name] > 0 else None
+
+    def normalize(self, curve=None):
+        """Match all shown curves to the active one, or bring them (or only `curve`) to the height 0…1.
+
+        Display only. An I/Q pair gets one scale, found from I; Q is not shifted.
+        """
+        # the X range of new data may still wait for the next redraw
+        self.plot_item.vb.updateAutoRange()
+        groups = {}
+        for name, item in self.curves.items():
+            if item is curve or (curve is None and item.isVisible()):
+                other = self.pairs.get(name)
+                names = (name, other) if other in self.curves else (name,)
+                groups.setdefault(frozenset(names), names)
+
+        reference = None
+        if curve is None and len(groups) > 1:
+            key = next((key for key in groups if self.name_of(self.active_curve) in key), None)
+            if key is not None:
+                name = self.main_curve(groups.pop(key))
+                if name is None:
+                    return
+                reference = self.shown_data(self.curves[name], with_position=True)
+
+        log = self.plot_item.ctrl.logYCheck.isChecked()
+        for names in groups.values():
+            main = self.main_curve(names)
+            if main is None:
+                continue
+            x, y = self.shown_data(self.curves[main])
+            found = reference and match_curve(x, y, *reference, shift=not log)
+            if not found:
+                # different shapes: equal heights
+                low, high = curve_levels(y)
+                low_ref, high_ref = curve_levels(reference[1]) if reference else (0.0, 1.0)
+                if log:
+                    low = low_ref = 0.0
+                scale = (high_ref - low_ref) / (high - low)
+                found = scale, low_ref - scale * low
+            other = self.pairs.get(main)
+            self.set_normalized(main, *found)
+            if other is not None:
+                self.set_normalized(other, found[0], 0.0)
+        self.fit_y()
+
+    def set_normalized(self, name, scale, shift):
+        """Draw a curve and its frozen reference with a scale and a shift; its X offset stays."""
+        self.normalized[name] = scale, shift
+        log = self.plot_item.ctrl.logYCheck.isChecked()
+        items = [self.curves[name]] if name in self.curves else []
+        for item in items + [item for item in self.track_curves if item.track_of == name]:
+            item.setTransform(QtGui.QTransform().scale(1.0, 1.0 if log else scale))
+            item.setPos(item.x(), math.log10(scale) if log else shift)
+            self.mark_name(item, item is self.active_curve)
+
+    def restore_normalized(self, name):
+        """A deleted live curve comes back with the scale of its I/Q pair."""
+        other = self.normalized.get(self.pairs.get(name))
+        if other is None:
+            self.normalized.pop(name, None)
+        else:
+            self.set_normalized(name, *self.normalized.get(name, (other[0], 0.0)))
+
+    def reset_normalized(self, *args):
+        for name in list(self.normalized):
+            if name in self.curves:
+                self.reset_position(self.curves[name])
+
+    def fit_y(self):
+        """Show the full height of the curves in the shown X range."""
+        vb = self.plot_item.vb
+        if vb.autoRangeEnabled()[1]:
+            vb.updateAutoRange()
+            return
+        parts = [self.shown_data(c, with_position=True)[1] for c in self.curves.values() if c.isVisible()]
+        y = np.concatenate(parts) if parts else np.empty(0)
+        if self.plot_item.ctrl.logYCheck.isChecked():
+            y = np.log10(y)
+        if len(y) and np.ptp(y) > 0:
+            vb.setYRange(y.min(), y.max())
 
     def handle_click(self, curve, ev):
         modifiers = QtGui.QGuiApplication.keyboardModifiers()
@@ -1523,6 +1776,10 @@ class CrosshairDock(CloseableDock):
             new_sy = curve.transform().m22() * factor
             curve.setTransform(QtGui.QTransform().scale(1.0, new_sy))
             curve.setY(self._pivot[0] - self._pivot[1] * new_sy)
+            name = self.name_of(curve)
+            if name in self.normalized and not self.plot_item.ctrl.logYCheck.isChecked():
+                self.normalized[name] = new_sy, curve.y()
+                self.mark_name(curve, True)
 
     def del_item(self, item):
         if item is self.active_curve:
@@ -1530,6 +1787,9 @@ class CrosshairDock(CloseableDock):
         self.plot_widget.removeItem(item)
         key_name = list(self.curves.keys())[list(self.curves.values()).index(item)]
         self.curves.pop(key_name, None)
+        if self.pairs.get(key_name) not in self.curves:
+            self.normalized.pop(key_name, None)
+            self.normalized.pop(self.pairs.get(key_name), None)
         self.avail_colors.append(self.used_colors[key_name])
         #TO DO the same for scatter plot
 
@@ -1561,14 +1821,17 @@ class CrosshairDock(CloseableDock):
         elif len(data) == 3 and np.isnan(data[2][0]) != True:
             self.plot(data[0], data[1], parametric = True, name = name_plot + '_1', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_1', scatter = 'False')
             self.plot(data[0], data[2], parametric = True, name = name_plot + '_2', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_2', scatter = 'False')
+            self.pair(name_plot + '_1', name_plot + '_2')
         elif len(data) == 3 and np.isnan(data[2][0]) == True:
             self.plot(data[0], data[1], parametric = True, name = name_plot, xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_1', scatter = 'False')
         elif len(data) == 4 and np.isnan(data[3][0]) == True:
             self.plot(data[0], data[1], parametric = True, name = name_plot + '_1', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_1', scatter = 'False')
             self.plot(data[0], data[2], parametric = True, name = name_plot + '_2', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_2', scatter = 'False')
+            self.pair(name_plot + '_1', name_plot + '_2')
         elif len(data) == 5 and np.isnan(data[4][0]) == True:
             self.plot(data[0], data[1], parametric = True, name = name_plot + '_1', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_1', scatter = 'False')
             self.plot(data[0], data[3], parametric = True, name = name_plot + '_2', xname = 'X', xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.', label = 'Data_2', scatter = 'False')
+            self.pair(name_plot + '_1', name_plot + '_2')
 
     def file_dialog(self, directory = ''):
         """
@@ -1634,7 +1897,9 @@ class CrosshairDock(CloseableDock):
             reference.setClipToView(curve.opts['clipToView'])
             reference.setOpacity(0.7)
             reference.setZValue(-10)
+            reference.track_of = label
             self.track_curves.append(reference)
+            self.mark_name(reference, False)
         self.track_owner = owner
         return True
 
@@ -1694,9 +1959,11 @@ class CrosshairDock(CloseableDock):
             # raw, not get_data(): rebuilding from the decimated display series
             # would bake the downsampling permanently into the stored curve.
             xs_ys.append((name,) + self.get_raw_data(name))
+        pairs, separated = self.pairs, self.separated
         self.clear()
         for name, xs, ys in xs_ys:
             self.plot(xs, ys, name=name)
+        self.pairs, self.separated = pairs, separated
 
     def setTitle(self, text):
         self.plot_widget.setTitle(text)

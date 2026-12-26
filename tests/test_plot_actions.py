@@ -217,7 +217,7 @@ def test_curve_menu(dock, mouse, monkeypatch):
     assert (curve.x(), curve.y()) == (0, 0)
     actions['Hide'].trigger()
     assert not curve.isVisible()
-    assert dock.curve_menu(curve).actions()[2].text().startswith('Show')
+    assert any(action.text().startswith('Show') for action in dock.curve_menu(curve).actions())
     actions['Bring to front'].trigger()
     assert dock.active_curve is curve
     actions['Delete'].trigger()

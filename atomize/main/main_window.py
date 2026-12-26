@@ -1525,6 +1525,7 @@ class NameList(QDockWidget):
             pw.plot(data[0], data[2], parametric = True, name = name_plot + '_2', xname = 'X',
                 xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.',
                 label = 'Data_2', scatter = 'False')
+            pw.pair(name_plot + '_1', name_plot + '_2')
         elif len(data) == 3 and np.isnan(data[2][0]) == True:
             pw.plot(data[0], data[1], parametric = True, name = name_plot, xname = 'X',
                 xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.',
@@ -1536,6 +1537,7 @@ class NameList(QDockWidget):
             pw.plot(data[0], data[2], parametric = True, name = name_plot + '_2', xname = 'X',
                 xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.',
                 label = 'Data_2', scatter = 'False')
+            pw.pair(name_plot + '_1', name_plot + '_2')
         elif len(data) == 5 and np.isnan(data[4][0]) == True:
             pw.plot(data[0], data[1], parametric = True, name = name_plot + '_1', xname = 'X',
                 xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.',
@@ -1543,6 +1545,7 @@ class NameList(QDockWidget):
             pw.plot(data[0], data[3], parametric = True, name = name_plot + '_2', xname = 'X',
                 xscale = 'Arb. U.', yname = 'Y', yscale = 'Arb. U.',
                 label = 'Data_2', scatter = 'False')
+            pw.pair(name_plot + '_1', name_plot + '_2')
 
     def open_file_2d(self, filename):
         """
