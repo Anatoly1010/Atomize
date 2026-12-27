@@ -15,6 +15,9 @@ Bruker BH15 module was rewritten from the [FSC2 module](http://users.physik.fu-b
 !!! note
     The Xepr API module (`Bruker_Xepr`) sets the field through a running Xepr program on the spectrometer PC. Xepr must have **Processing → XeprAPI → Enable Xepr API** switched on, and the PC must accept an SSH key login; nothing else is installed there. The module keeps one SSH session open for the whole script and sets the field through a CW experiment of its own, created on first use (`experiment` in the config file).
 
+!!! note
+    The highest field of the ITC1 field controller is given by the `max_field` parameter of the config file, 9000 G by default. The controllers with serial numbers 1 and 3 are limited to 9000 G, the controller with serial number 2 to 15000 G; for the latter set `max_field = 15000`.
+
 ## Functions
 
 ### magnet_name() { #magnet_name data-toc-label="magnet_name" }
@@ -135,6 +138,39 @@ This function switches the field controller to the accurate settling mode, in wh
 
 !!! note
     The function is available only for the ITC1 field controller.
+
+---
+
+### magnet_status() { #magnet_status data-toc-label="magnet_status" }
+
+```python
+magnet_status()             # -> dict; state of the controller
+magnet_status()['field']    # -> float; measured magnetic field in G
+```
+
+This function returns the state of the field controller as a dictionary, or `None` if the controller does not answer. The main keys are: `field` and `set` are the measured and the set magnetic field in Gauss; `pwm` and `dac` are the outputs in %; `temp` is the temperature of the Hall probe, `nan` if its sensor is broken; `max` is the highest field in Gauss allowed by the controller; `fault` is 1 if the signal of the Hall probe is lost.
+
+!!! warning
+    If the output is almost full but the magnetic field does not change for about 10 s, the controller switches the output off and sets `fault` to 1. New field values are ignored until the field is set to zero with `magnet_field(0)`. Check the Hall probe and its cable before that.
+
+!!! note
+    The function is available only for the ITC1 field controller with the firmware from 12/2026 or newer.
+
+---
+
+### magnet_autotune(amplitude, window, accept) { #magnet_autotune data-toc-label="magnet_autotune" }
+
+```python
+magnet_autotune(amplitude = 3, window = 200, accept = False)    # -> dict; find the PID parameters
+magnet_autotune(accept = True)                                  # find and use the PID parameters
+```
+
+This function finds the PID parameters for the magnet at the present magnetic field. Set the field and wait until it is stable before calling the function. The controller changes its output by `amplitude` (from 0.1 to 20 %) up and down, so the field oscillates; the procedure stops if the field deviates by more than `window` (from 1 to 600 G). It takes from 20 s to several minutes, and the script waits for the end.
+
+The function returns a dictionary with the parameters `kp` and `ki`, the overshoot in % for a small field step (`overshoot`), and the field noise in Gauss (`noise`), or `None` if the procedure is refused or fails. The previous parameters stay in use unless `accept = True`. The new ones are lost when the controller is switched off or when [`magnet_fast()`](#magnet_fast) or [`magnet_accurate()`](#magnet_accurate) is called.
+
+!!! note
+    The function is available only for the ITC1 field controller with the firmware from 12/2026 or newer.
 
 ---
 

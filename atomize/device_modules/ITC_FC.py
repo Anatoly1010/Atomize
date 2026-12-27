@@ -6,7 +6,7 @@ import gc
 import sys
 import pyvisa
 import numpy as np
-from pyvisa.constants import StopBits, Parity
+from pyvisa.constants import StopBits, Parity, BufferOperation
 import atomize.main.local_config as lconf
 import atomize.device_modules.config.config_utils as cutil
 import atomize.general_modules.general_functions as general
@@ -33,7 +33,8 @@ class ITC_FC:
 
         # Ramges and limits
         self.min_field = -50
-        self.max_field = 9000
+        # the same limit is built into the controller: 9000 G for SN1 and SN3, 15000 G for SN2
+        self.max_field = int(self.specific_parameters.get('max_field', 9000))
 
         # Test run parameters
         # These values are returned by the modules in the test run 
@@ -48,7 +49,7 @@ class ITC_FC:
                     self.status_flag = 1
                     rm = pyvisa.ResourceManager()
                     self.device = rm.open_resource(self.config['serial_address'],
-                    write_termination=self.config['write_termination'], baud_rate=self.config['baudrate'],
+                    write_termination=self.config['write_termination'], read_termination='\r\n', baud_rate=self.config['baudrate'],
                     data_bits=self.config['databits'], parity=self.config['parity'], stop_bits=self.config['stopbits'])
                     self.device.timeout = self.config['timeout'] # in ms
 
@@ -105,6 +106,24 @@ class ITC_FC:
             self.status_flag = 0
             general.message(f"No connection {self.__class__.__name__}")
             sys.exit()
+
+    def device_query(self, command, start):
+        """
+        Send a question and return the answer line that begins with start, or None
+        if there is none. The controller also answers OK or FAIL to every setting,
+        and nobody reads these lines, so the ones still in the buffer are skipped.
+        """
+        if self.status_flag == 1:
+            self.device.flush(BufferOperation.discard_read_buffer)
+        self.device_write(command)
+        try:
+            while True:
+                answer = self.device.read().strip()
+                if answer.startswith(start):
+                    return answer
+        except pyvisa.VisaIOError:
+            general.message(f'{self.__class__.__name__}: no answer to {command}; the controller may have an older firmware')
+            return None
 
     #### device specific functions
     def magnet_name(self):
@@ -244,11 +263,65 @@ class ITC_FC:
     def magnet_shim(self, level):
         if self.test_flag != 'test':
             p = int(level)
-            self.device_write(f'pwn {p}')
+            self.device_write(f'pwm {p}')
 
         elif self.test_flag == 'test':
             p = int(level)
             assert(p <= 100 and p >= 0), 'Incorrect shim value. The available range is from 0 to 100'
+
+    def magnet_status(self):
+        """
+        Ask the controller for its state: the measured and the set field (field, set, G),
+        outputs (pwm, dac, %), probe temperature (temp, nan if the sensor is broken),
+        fault (1 if the Hall signal is lost and the output is switched off) and other flags.
+
+        Never ask with 'field?': the firmware before 12/2026 takes it for 'field 0'.
+        """
+        if self.test_flag != 'test':
+            answer = self.device_query('status?', 'sn=')
+            if answer is None:
+                return None
+            pairs = (item.split('=') for item in answer.split())
+            return {key: int(value) if value.isdigit() else float(value) for key, value in pairs}
+
+        elif self.test_flag == 'test':
+            return {'sn': 1, 'max': self.max_field, 'field': self.test_field, 'set': self.test_field,
+                    'quad': 0., 'pwm': 30., 'dac': 30., 'temp': 40., 'pid': 1, 'sweep': 0, 'tune': 0,
+                    'fault': 0, 'wdreset': 0}
+
+    def magnet_autotune(self, amplitude = 3, window = 200, accept = False):
+        """
+        Find the PID parameters at the present field; takes from 20 s to several minutes.
+
+        amplitude - change of the output in % (from 0.1 to 20);
+        window    - largest allowed field deviation in G (from 1 to 600);
+        accept    - use the new parameters; they are lost when the controller is switched off.
+
+        Returns a dictionary with kp, ki, overshoot (%) and noise (G), or None.
+        """
+        if self.test_flag != 'test':
+            self.device_write(f'autotune {amplitude} {window}')
+            answer = self.device_query('tune?', 'TUNE')
+            if answer is not None and not answer.startswith('TUNE running'):
+                general.message(f'{self.__class__.__name__}: the autotune is refused; it needs a stable field, PID on and no fault')
+                return None
+            while answer is not None and answer.startswith('TUNE running'):
+                general.wait('2 s')
+                answer = self.device_query('tune?', 'TUNE')
+            if answer is None:
+                return None
+            if not answer.startswith('TUNE done'):
+                general.message(f'{self.__class__.__name__}: {answer}')
+                return None
+            if accept:
+                self.device_write('tuneok')
+            pairs = (item.split('=') for item in answer.split()[2:])
+            return {key.rstrip('%'): float(value) for key, value in pairs}
+
+        elif self.test_flag == 'test':
+            assert(amplitude >= 0.1 and amplitude <= 20), 'Incorrect amplitude. The available range is from 0.1 to 20 %'
+            assert(window >= 1 and window <= 600), 'Incorrect window. The available range is from 1 to 600 G'
+            return {'kp': 1000., 'ki': 1., 'overshoot': 10., 'noise': 0.01}
 
     def magnet_command(self, command):
         if self.test_flag != 'test':
