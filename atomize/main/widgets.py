@@ -1214,7 +1214,10 @@ class CrosshairDock(CloseableDock):
         self.plot_item.ctrl.fftCheck.toggled.connect(self.on_fft_toggled)
         # a scale found for one kind of Y values is wrong for another
         for kind in ('fft', 'logY', 'derivative', 'phasemap', 'subtractMean'):
-            getattr(self.plot_item.ctrl, kind + 'Check').toggled.connect(self.reset_normalized)
+            check = getattr(self.plot_item.ctrl, kind + 'Check', None)
+            # pyqtgraph 0.13.1 has no subtractMeanCheck
+            if check is not None:
+                check.toggled.connect(self.reset_normalized)
 
     def reset_curves(self):
         """Forget every curve and refill the colour / symbol pools."""
