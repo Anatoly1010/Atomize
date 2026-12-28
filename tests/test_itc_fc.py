@@ -72,12 +72,14 @@ def test_status_with_an_older_firmware(port, capsys):
 
 
 @pytest.mark.parametrize('accept', [False, True])
-def test_autotune(port, accept):
+def test_autotune(port, accept, monkeypatch):
+    monkeypatch.setattr(module.general, 'wait', lambda interval: port.written.append('wait'))
     port.answers['tune?'] = ['TUNE running state=1 cycles=0', 'TUNE running state=2 cycles=3',
                              'TUNE done kp=1338.0 ki=2.816 overshoot%=15.5 noise=0.0189']
     result = module.ITC_FC().magnet_autotune(accept=accept)
     assert result == {'kp': 1338, 'ki': 2.816, 'overshoot': 15.5, 'noise': 0.0189}
-    assert port.written[0] == 'autotune 3 200' and ('tuneok' in port.written) == accept
+    assert port.written[:2] == ['autotune 3 200', 'wait'] and ('tuneok' in port.written) == accept
+    assert not accept or port.written[-2:] == ['wait', 'tuneok']
 
 
 @pytest.mark.parametrize('answers', [['TUNE done kp=1 ki=1 overshoot%=1 noise=1'],
@@ -85,6 +87,30 @@ def test_autotune(port, accept):
 def test_autotune_refused_or_failed(port, answers):
     port.answers['tune?'] = answers
     assert module.ITC_FC().magnet_autotune(accept=True) is None and 'tuneok' not in port.written
+
+
+@pytest.mark.parametrize('line, fast, accurate', [
+    ('', ['KP 100.0', 'KI 0.15', 'KD 0.08', 'TPID 2.0'], ['KP 1000.0', 'KI 0.6', 'KD 0.08', 'TPID 10.0']),
+    ('pid_fast = 3060, 1.41, 0, 80\npid_accurate = 3060, 1.41, 0, 80',
+     ['KP 3060.0', 'KI 1.41', 'KD 0.0', 'TPID 80.0'], ['KP 3060.0', 'KI 1.41', 'KD 0.0', 'TPID 80.0'])])
+def test_gains_from_the_config(port, line, fast, accurate):
+    port.config.write_text(port.config.read_text() + '\n' + line + '\n')
+    fc = module.ITC_FC()
+    fc.magnet_fast()
+    fc.magnet_accurate()
+    assert port.written == fast + accurate
+
+
+def test_gains_are_sent_with_pauses(port, monkeypatch):
+    monkeypatch.setattr(module.general, 'wait', lambda interval: port.written.append('wait'))
+    module.ITC_FC().magnet_pid(3060, 1.41, 0, 80)
+    assert port.written == ['KP 3060', 'wait', 'KI 1.41', 'wait', 'KD 0', 'wait', 'TPID 80', 'wait']
+
+
+def test_wrong_gains_in_the_config(port):
+    port.config.write_text(port.config.read_text() + '\npid_fast = 3060, 1.41\n')
+    with pytest.raises(ValueError, match='pid_fast'):
+        module.ITC_FC()
 
 
 def test_shim_command(port):

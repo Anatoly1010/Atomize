@@ -123,6 +123,8 @@ magnet_fast()    # switch to the fast settling mode
 
 This function switches the field controller to the fast settling mode, in which a new field value is reached in about 4 s. The function does not take an argument.
 
+The PID parameters depend on the magnet. They are given by the `pid_fast` and `pid_accurate` lines in the `[SPECIFIC]` section of the config file, in the order `kp` in Gauss, `ki` in s, `kd` in s, and the period in ms. Without these lines `pid_fast = 100, 0.15, 0.08, 2` and `pid_accurate = 1000, 0.6, 0.08, 10` are used. Use [`magnet_autotune()`](#magnet_autotune) to find the values. For the controller with serial number 1 `magnet_autotune()` gave `3060, 1.41, 0, 80` at 3480 G.
+
 !!! note
     The function is available only for the ITC1 field controller.
 
@@ -134,7 +136,7 @@ This function switches the field controller to the fast settling mode, in which 
 magnet_accurate()    # switch to the accurate settling mode
 ```
 
-This function switches the field controller to the accurate settling mode, in which a new field value is reached in about 8-10 s. The mode is slower than the one set by [`magnet_fast()`](#magnet_fast), but the residual field deviation is smaller. The function does not take an argument.
+This function switches the field controller to the accurate settling mode, in which a new field value is reached in about 8-10 s. The mode is slower than the one set by [`magnet_fast()`](#magnet_fast), but the residual field deviation is smaller. The function does not take an argument. The PID parameters are given by the `pid_accurate` line of the config file, see [`magnet_fast()`](#magnet_fast).
 
 !!! note
     The function is available only for the ITC1 field controller.

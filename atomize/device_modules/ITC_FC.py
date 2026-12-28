@@ -35,6 +35,9 @@ class ITC_FC:
         self.min_field = -50
         # the same limit is built into the controller: 9000 G for SN1 and SN3, 15000 G for SN2
         self.max_field = int(self.specific_parameters.get('max_field', 9000))
+        # p, i, d, tpid of magnet_fast() and magnet_accurate(); they depend on the magnet
+        self.pid_fast = self._read_pid('pid_fast', '100, 0.15, 0.08, 2')
+        self.pid_accurate = self._read_pid('pid_accurate', '1000, 0.6, 0.08, 10')
 
         # Test run parameters
         # These values are returned by the modules in the test run 
@@ -69,6 +72,12 @@ class ITC_FC:
 
         elif self.test_flag == 'test':
             self.test_field = 3500
+
+    def _read_pid(self, name, default):
+        values = [float(value) for value in self.specific_parameters.get(name, default).split(',')]
+        if len(values) != 4:
+            raise ValueError(f'{name} in {self.path_config_file} should have four values: p, i, d, tpid')
+        return values
 
     @property
     def cs(self):
@@ -219,7 +228,7 @@ class ITC_FC:
         d    - differentiation time constant in s;
         tpid - period of the PID iteration and averaging in ms (from 2 to 500).
 
-        Two parameter sets are recommended:
+        Two parameter sets are used if the config file has no pid_fast and pid_accurate:
         fast settling (~4 s):            p = 100, i = 0.15, d = 0.08, tpid = 2
         accurate but slow (~8-10 s):     p = 1000, i = 0.6, d = 0.08, tpid = 10
         """
@@ -228,10 +237,10 @@ class ITC_FC:
             i_coef = round(i, 3)
             d_coef = round(d, 3)
             tpid_coef = round(tpid, 3)
-            self.device_write(f'KP {p_coef}') ##13 #10
-            self.device_write(f'KI {i_coef}')
-            self.device_write(f'KD {d_coef}')
-            self.device_write(f'TPID {tpid_coef}')
+            # without a pause the controller loses the beginning of the next command
+            for command in (f'KP {p_coef}', f'KI {i_coef}', f'KD {d_coef}', f'TPID {tpid_coef}'):
+                self.device_write(command)
+                general.wait('20 ms')
 
         elif self.test_flag == 'test':
             assert(p >= 0), 'Incorrect KP value; the field deviation in G should be positive'
@@ -243,13 +252,13 @@ class ITC_FC:
         """
         Switch the field controller to the fast settling mode (~4 s).
         """
-        self.magnet_pid(p = 100, i = 0.15, d = 0.08, tpid = 2)
+        self.magnet_pid(*self.pid_fast)
 
     def magnet_accurate(self):
         """
         Switch the field controller to the accurate, but slow settling mode (~8-10 s).
         """
-        self.magnet_pid(p = 1000, i = 0.6, d = 0.08, tpid = 10)
+        self.magnet_pid(*self.pid_accurate)
 
     def magnet_pid_state(self, state):
         if self.test_flag != 'test':
@@ -301,6 +310,7 @@ class ITC_FC:
         """
         if self.test_flag != 'test':
             self.device_write(f'autotune {amplitude} {window}')
+            general.wait('20 ms')
             answer = self.device_query('tune?', 'TUNE')
             if answer is not None and not answer.startswith('TUNE running'):
                 general.message(f'{self.__class__.__name__}: the autotune is refused; it needs a stable field, PID on and no fault')
@@ -314,6 +324,8 @@ class ITC_FC:
                 general.message(f'{self.__class__.__name__}: {answer}')
                 return None
             if accept:
+                # the controller refuses tuneok for a moment after the end of the autotune
+                general.wait('1 s')
                 self.device_write('tuneok')
             pairs = (item.split('=') for item in answer.split()[2:])
             return {key.rstrip('%'): float(value) for key, value in pairs}
