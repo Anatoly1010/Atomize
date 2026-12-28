@@ -16,7 +16,7 @@ Bruker BH15 module was rewritten from the [FSC2 module](http://users.physik.fu-b
     The Xepr API module (`Bruker_Xepr`) sets the field through a running Xepr program on the spectrometer PC. Xepr must have **Processing → XeprAPI → Enable Xepr API** switched on, and the PC must accept an SSH key login; nothing else is installed there. The module keeps one SSH session open for the whole script and sets the field through a CW experiment of its own, created on first use (`experiment` in the config file).
 
 !!! note
-    The highest field of the ITC1 field controller is given by the `max_field` parameter of the config file, 9000 G by default. The controllers with serial numbers 1 and 3 are limited to 9000 G, the controller with serial number 2 to 15000 G; for the latter set `max_field = 15000`.
+    The highest field of the ITC1 field controller is given by the `max_field` parameter of the config file, 9000 G by default. It should match the limit of the controller.
 
 ## Functions
 
@@ -123,7 +123,7 @@ magnet_fast()    # switch to the fast settling mode
 
 This function switches the field controller to the fast settling mode, in which a new field value is reached in about 4 s. The function does not take an argument.
 
-The PID parameters depend on the magnet. They are given by the `pid_fast` and `pid_accurate` lines in the `[SPECIFIC]` section of the config file, in the order `kp` in Gauss, `ki` in s, `kd` in s, and the period in ms. Without these lines `pid_fast = 100, 0.15, 0.08, 2` and `pid_accurate = 1000, 0.6, 0.08, 10` are used. Use [`magnet_autotune()`](#magnet_autotune) to find the values. For the controller with serial number 1 `magnet_autotune()` gave `3060, 1.41, 0, 80` at 3480 G.
+The PID parameters depend on the magnet. They are given by the `pid_fast` and `pid_accurate` lines in the `[SPECIFIC]` section of the config file, in the order `kp` in Gauss, `ki` in s, `kd` in s, and the period in ms. Without these lines `pid_fast = 100, 0.15, 0.08, 2` and `pid_accurate = 1000, 0.6, 0.08, 10` are used. Use [`magnet_autotune()`](#magnet_autotune) to find the values.
 
 !!! note
     The function is available only for the ITC1 field controller.
