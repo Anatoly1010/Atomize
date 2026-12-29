@@ -150,10 +150,10 @@ magnet_status()             # -> dict; state of the controller
 magnet_status()['field']    # -> float; measured magnetic field in G
 ```
 
-This function returns the state of the field controller as a dictionary, or `None` if the controller does not answer. The main keys are: `field` and `set` are the measured and the set magnetic field in Gauss; `pwm` and `dac` are the outputs in %; `temp` is the temperature of the Hall probe, `nan` if its sensor is broken; `max` is the highest field in Gauss allowed by the controller; `fault` is 1 if the signal of the Hall probe is lost.
+This function returns the state of the field controller as a dictionary, or `None` if the controller does not answer. The main keys are: `field` and `set` are the measured and the set magnetic field in Gauss; `pwm` and `dac` are the outputs in %; `temp` is the temperature of the Hall probe, `nan` if its sensor is broken; `max` is the highest field in Gauss allowed by the controller; `fault` is 1 if the magnetic field does not follow the output.
 
 !!! warning
-    If the output is almost full but the magnetic field does not change for about 10 s, the controller switches the output off and sets `fault` to 1. New field values are ignored until the field is set to zero with `magnet_field(0)`. Check the Hall probe and its cable before that.
+    If the output is almost full but the magnetic field does not change for about 10 s, the controller switches the output off and sets `fault` to 1. This happens if the field is set while the magnet power supply is off, or if the signal of the Hall probe is lost. A new field value set with `magnet_field()` clears `fault` and switches the output on again. During a field sweep every point does this, so check that the power supply is on and the Hall probe is connected before the experiment.
 
 !!! note
     The function is available only for the ITC1 field controller with the firmware from 12/2026 or newer.
